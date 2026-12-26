@@ -128,6 +128,7 @@
   onpointerover={({ target }) => { hoveredId = toastIdAt(target); }}
   onpointerout={({ relatedTarget }) => { if (relatedTarget === null) hoveredId = null; }}
   onpointerdown={() => { focusedId = null; }}
+  onkeydown={({ target }) => { focusedId = toastIdAt(target); }}
   onfocusin={trackFocus}
   onfocusout={() => { focusedId = null; }}
 />
