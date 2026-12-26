@@ -893,6 +893,7 @@ pub(crate) fn resolve_steam_installation_in(
             ));
         }
     };
+    let mut unreadable = false;
     for root in roots {
         let root = match dunce::canonicalize(root) {
             Ok(root) => root,
@@ -900,13 +901,16 @@ pub(crate) fn resolve_steam_installation_in(
             Err(error) => return Err(format!("Could not inspect Steam installation: {error}")),
         };
         let mut libraries = vec![root.clone()];
-        let library_file = root.join("steamapps/libraryfolders.vdf");
-        if let Ok(bytes) = read_metadata(&library_file)
-            && let Ok(paths) = parse_library_folders(&bytes)
-        {
-            libraries.extend(paths);
+        match read_metadata(&root.join("steamapps/libraryfolders.vdf")) {
+            Ok(bytes) => match parse_library_folders(&bytes) {
+                Ok(paths) => libraries.extend(paths),
+                Err(_) => unreadable = true,
+            },
+            Err(error) => unreadable |= error.kind() != io::ErrorKind::NotFound,
         }
         for library in libraries {
+            // A library on a disconnected drive may still hold the game.
+            unreadable |= !library.is_dir();
             let steamapps = library.join("steamapps");
             let Ok(common) = dunce::canonicalize(steamapps.join("common")) else {
                 continue;
@@ -922,17 +926,31 @@ pub(crate) fn resolve_steam_installation_in(
                 continue;
             }
             let manifest = steamapps.join(format!("appmanifest_{app_id}.acf"));
-            if let Ok(installed) = read_installed_app(&manifest, &app_id.to_string(), Some(&common))
-            {
-                // Even if another row owns this path, launch with the selected row's settings.
-                database.save_moved_steam_game(game, &installed.install_path)?;
-                return Ok(SteamInstallation {
-                    root,
-                    app_id,
-                    install_path: installed.install_path,
-                });
+            if !manifest.exists() {
+                continue;
+            }
+            match read_installed_app(&manifest, &app_id.to_string(), Some(&common)) {
+                Ok(installed) => {
+                    // Even if another row owns this path, launch with the selected row's settings.
+                    database.save_moved_steam_game(game, &installed.install_path)?;
+                    return Ok(SteamInstallation {
+                        root,
+                        app_id,
+                        install_path: installed.install_path,
+                    });
+                }
+                Err(diagnostic) => {
+                    unreadable |=
+                        diagnostic.kind != SteamDiagnosticKind::UnavailableInstallDirectory;
+                }
             }
         }
+    }
+    if existing.is_none() && unreadable {
+        return Err(
+            "The game's folder was not found and some Steam libraries could not be read. Check that their drives are connected and retry."
+                .to_owned(),
+        );
     }
     if existing.is_none() {
         return Err(
@@ -1111,10 +1129,7 @@ fn installed_app_types(
 ) -> AppTypes {
     let mut types = AppTypes::new();
     for root in libraries.iter().filter_map(|path| path.parent()) {
-        let Some(cache) = appinfo_result(appinfo_directory(root.join("appcache")), diagnostics)
-        else {
-            continue;
-        };
+        let cache = root.join("appcache");
         let directory = appinfo_result(appinfo_directory(cache.join("appinfo")), diagnostics);
         let legacy = appinfo_result(
             cached_appinfo_types(&cache.join("appinfo.vdf"), None),

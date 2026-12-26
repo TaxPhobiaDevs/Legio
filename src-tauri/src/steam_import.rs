@@ -342,7 +342,21 @@ mod tests {
                 "This game is no longer installed in Steam. Install it again or rescan Steam games."
             )
         );
-        assert_eq!(database.games().unwrap(), [game]);
+        assert_eq!(database.games().unwrap(), std::slice::from_ref(&game));
+
+        // The only other library is on a drive that is not connected.
+        let root = fixture.0.join("steam");
+        let missing = fixture.0.join("missing");
+        fs::write(
+            root.join("steamapps/libraryfolders.vdf"),
+            format!(
+                r#""libraryfolders" {{ "1" {{ "path" "{}" }} }}"#,
+                missing.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+        let result = steam_local::resolve_steam_installation_in(&database, &game, [root]);
+        assert!(result.err().unwrap().contains("could not be read"));
     }
 
     #[test]
