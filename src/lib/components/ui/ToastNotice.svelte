@@ -11,7 +11,7 @@
   import Disclosure from "./Disclosure.svelte";
   import CopyButton from "./CopyButton.svelte";
   import ToastIcon from "./ToastIcon.svelte";
-  import { enterToast, glideToast, leaveToast } from "./toast-motion";
+  import { enterToast, glideToast, leaveToast, stackDuration } from "./toast-motion";
   import { failureReport, technicalDetail } from "../../utils/error-message";
   import { noticeTones as tones } from "./notice-tones";
 
@@ -22,6 +22,9 @@
 
   let dialogs: HTMLDialogElement[] = [];
   let active = $state(false);
+
+  let followFrame = 0;
+  let pointer: { x: number; y: number } | null = null;
 
   // A removed toast fires no leave event, so the pause follows the ids still shown.
   let hoveredId = $state<number | null>(null);
@@ -39,6 +42,27 @@
     return item && notice?.contains(item) ? Number(item.dataset.toastId) : null;
   }
 
+  // Read from the layout, since a toast that moves under a still pointer may fire no event.
+  function resolveHover(): void {
+    hoveredId = pointer === null ? null : toastIdAt(document.elementFromPoint(pointer.x, pointer.y));
+  }
+
+  function trackPointer({ clientX, clientY }: PointerEvent): void {
+    pointer = { x: clientX, y: clientY };
+    resolveHover();
+  }
+
+  // Follows the stack until its motion ends.
+  function followStack(): void {
+    const end = performance.now() + stackDuration;
+    const step = () => {
+      resolveHover();
+      if (performance.now() < end) followFrame = requestAnimationFrame(step);
+    };
+    cancelAnimationFrame(followFrame);
+    followFrame = requestAnimationFrame(step);
+  }
+
   function trackFocus({ target }: FocusEvent): void {
     focusedId = target instanceof Element && target.matches(":focus-visible") ? toastIdAt(target) : null;
   }
@@ -54,8 +78,7 @@
     if (target && notice.parentNode !== target) {
       if (supportsPopover(notice) && notice.matches(":popover-open")) notice.hidePopover();
       target.insertBefore(notice, target === home && sibling?.parentNode === home ? sibling : null);
-      // Moving the node drops hover and focus without their events.
-      hoveredId = null;
+      // Moving the node drops the focus without its event.
       focusedId = null;
     }
   }
@@ -88,6 +111,7 @@
 
     const current = $toast;
     placeNotice();
+    followStack();
     if (current.length > 0) showNotice(notice);
     else {
       const element = notice;
@@ -114,10 +138,12 @@
       dialogs.push(...open.filter((dialog) => !dialogs.includes(dialog)));
       placeNotice();
       if (get(toast).length > 0 && notice) showNotice(notice);
+      followStack();
     });
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"], attributeOldValue: true });
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(followFrame);
       if (hideTimer !== undefined) clearTimeout(hideTimer);
       if (notice && home) home.insertBefore(notice, sibling?.parentNode === home ? sibling : null);
     };
@@ -125,8 +151,9 @@
 </script>
 
 <svelte:document
-  onpointerover={({ target }) => { hoveredId = toastIdAt(target); }}
-  onpointerout={({ relatedTarget }) => { if (relatedTarget === null) hoveredId = null; }}
+  onpointerover={trackPointer}
+  onpointermove={trackPointer}
+  onpointerout={({ relatedTarget }) => { if (relatedTarget === null) { pointer = null; hoveredId = null; } }}
   onpointerdown={() => { focusedId = null; }}
   onkeydown={({ target }) => { focusedId = toastIdAt(target); }}
   onfocusin={trackFocus}

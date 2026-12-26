@@ -9,6 +9,8 @@ const enterDuration = 420;
 const leaveDuration = 160;
 // Quick at the start, so a neighbour clears the space before the new toast is readable.
 const glideDuration = 260;
+// Long enough for every toast to reach its place after the stack changes.
+export const stackDuration = enterDuration + 50;
 // The icon starts once the toast is nearly in place, so the eye catches it.
 const iconDelay = 120;
 

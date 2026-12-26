@@ -109,7 +109,10 @@ test("a toast dismissed under the pointer does not pause the next one", async ()
   const clock = fakeClock();
   try {
     flushSync(() => notices.showToast("Hovered"));
-    target.querySelector("[data-toast-id]").dispatchEvent(new window.Event("pointerover", { bubbles: true }));
+    const hovered = target.querySelector("[data-toast-id]");
+    // jsdom has no layout to hit test.
+    document.elementFromPoint = () => hovered.isConnected ? hovered : document.body;
+    hovered.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, clientX: 5, clientY: 5 }));
     flushSync();
     clock.advance(6000);
     assert.deepEqual(shownMessages(), ["Hovered"]);
@@ -117,7 +120,7 @@ test("a toast dismissed under the pointer does not pause the next one", async ()
     flushSync(() => notices.showToast("Next"));
     clock.advance(5000);
     assert.deepEqual(shownMessages(), []);
-  } finally { clearNotices(); clock.restore(); await unmount(instance); target.remove(); }
+  } finally { clearNotices(); clock.restore(); delete document.elementFromPoint; await unmount(instance); target.remove(); }
 });
 
 test("an imported game with an icon warning closes the add dialog and reports successful addition", async () => {
