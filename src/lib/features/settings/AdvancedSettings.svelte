@@ -20,12 +20,14 @@
   import { showToast } from "../../stores/toast";
   import SettingsRow from "../../components/ui/SettingsRow.svelte";
   import Button from "../../components/ui/Button.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
 
   let status = $state<NetworkLogStatus | null>(null);
   let applicationStatus = $state<ApplicationLogStatus | null>(null);
   let saving = $state(false);
   let launchDirectory = $state<string | null>(null);
   let creatingBundle = $state(false);
+  let refreshError = $state<string | null>(null);
 
   onMount(() => { void refresh(); });
 
@@ -42,8 +44,10 @@
       lastApplicationWarning = applicationStatus.lastError;
       if ($appInfo.data.platform === "linux") launchDirectory = await getCompatibilityLogsDirectory();
       lastRefreshError = null;
+      refreshError = null;
     } catch (cause) {
       const detail = toMessage(cause);
+      refreshError = detail;
       if (detail === lastRefreshError) return;
       lastRefreshError = detail;
       showToast(t("Impossibile leggere lo stato dei log.", $language), "error", { detail, onRetry: () => { lastRefreshError = null; void refresh(); } });
@@ -90,6 +94,9 @@
     {#if launchDirectory}
       <p class="text-xs text-legio-fg-muted">{t("Ogni gioco manuale salva launch.json, launch.log, stdout.log, stderr.log e runner-exit-code.txt nella propria cartella. Il debug aggiunge i dettagli di Proton o Wine.", $language)}</p>
       <p class="select-text break-all font-mono text-xs text-legio-fg" data-selectable>{launchDirectory}</p>
+    {/if}
+    {#if refreshError !== null}
+      <Callout tone="danger" variant="inline" message={t("Impossibile leggere lo stato dei log.", $language)} detail={refreshError} onRetry={() => { lastRefreshError = null; void refresh(); }} />
     {/if}
     <SettingsRow label={t("Crea pacchetto di supporto", $language)} description={t("Salva uno zip con versione, sistema, impostazioni non sensibili e log redatti da allegare a una segnalazione. Il contenuto è elencato in README.txt.", $language)}>
       <Button label={t("Crea pacchetto", $language)} variant="secondary" disabled={creatingBundle} onClick={() => void createBundle()} />

@@ -23,6 +23,7 @@
   import SelectField from "../../components/ui/SelectField.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import LinuxPerformanceFields from "./LinuxPerformanceFields.svelte";
   import {
     copyName,
@@ -54,10 +55,17 @@
   let mangohudAvailable = $state(false);
   let gamescopeAvailable = $state(false);
 
+  let runnersFailed = $state(false);
+  let disposed = false;
+
   onMount(() => {
-    let disposed = false;
     if ($launchProfiles.status === "idle") void launchProfiles.load();
-    if (!compatibilityGame) return;
+    if (compatibilityGame) loadRunners();
+    return () => { disposed = true; };
+  });
+
+  function loadRunners(): void {
+    runnersFailed = false;
     void Promise.all([listCompatibilityRunners(), getGameCompatibilityOverrides(game.id), getCompatibilityDefaults()])
       .then(([discovery, overrides, defaults]) => {
         if (disposed) return;
@@ -68,10 +76,11 @@
         inheritedRunner = overrides.runnerPath ?? defaults.runnerPath ?? discovery.runners[0]?.path ?? "";
       })
       .catch((cause) => {
-        if (!disposed) showToast(toMessage(cause), "warning");
+        if (disposed) return;
+        runnersFailed = true;
+        showToast(toMessage(cause), "warning");
       });
-    return () => { disposed = true; };
-  });
+  }
 
   const runnerOptions = $derived(buildRunnerOptions(runners, draft.runnerPath));
   const atLimit = $derived(profiles.length >= maxProfilesPerGame);
@@ -143,7 +152,9 @@
   {/snippet}
 
   {#if editing === null}
-    {#if profiles.length === 0}
+    {#if profiles.length === 0 && $launchProfiles.status === "error"}
+      <StateBlock status="error" errorMessage={t("Impossibile caricare i profili di avvio.", $language)} onRetry={() => void launchProfiles.reload()} />
+    {:else if profiles.length === 0}
       <p class="text-sm text-legio-fg-muted">{t("Nessun profilo. Il gioco si avvia con le sue impostazioni.", $language)}</p>
     {:else}
       <ul class="flex flex-col gap-2">
@@ -178,7 +189,9 @@
         </div>
       {/if}
 
-      {#if compatibilityGame}
+      {#if compatibilityGame && runnersFailed}
+        <StateBlock status="error" errorMessage={t("Impossibile leggere i runner disponibili.", $language)} onRetry={loadRunners} />
+      {:else if compatibilityGame}
         <div class="flex flex-col gap-2">
           <Toggle label={t("Personalizza la versione Proton", $language)} checked={draft.runnerOverridden} disabled={saving} onChange={toggleRunner} />
           <SelectField id="launch-profile-runner" label={t("Runner di compatibilità", $language)} value={draft.runnerPath} options={runnerOptions} disabled={saving || !draft.runnerOverridden}

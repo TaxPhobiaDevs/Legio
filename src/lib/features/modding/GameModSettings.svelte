@@ -73,6 +73,8 @@
     status={$moddableGames.status === "ready" || $moddableGames.status === "empty" ? "ready" : $moddableGames.status}
     hasData={modding !== null}
     loadingMessage={t("Caricamento...", $language)}
+    errorMessage={t("Impossibile caricare i giochi con supporto alle mod.", $language)}
+    onRetry={() => void moddableGames.reload()}
   />
   {#if modding === null && ($moddableGames.status === "ready" || $moddableGames.status === "empty")}
     <p class="text-sm text-legio-fg-muted">{t("Questo gioco non è disponibile per le mod.", $language)}</p>

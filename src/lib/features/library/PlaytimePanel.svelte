@@ -11,6 +11,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Dialog from "../../components/ui/Dialog.svelte";
   import Callout from "../../components/ui/Callout.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
 
   let { game }: { game: Game } = $props();
   let hoursDraft = $state<string | null>(null);
@@ -55,7 +56,11 @@
 <Panel title={t("Modifica tempo di gioco", $language)}>
   <Callout tone="warning" message={t("Impostazione avanzata: sostituisce il totale locale di Legio. Non modifica Steam né la cronologia delle sessioni.", $language)} />
   {#if running}<p class="text-sm text-legio-fg-muted">{t("Chiudi il gioco prima di modificare il tempo di gioco.", $language)}</p>{/if}
+  {#if summary === undefined && $playtime.status === "error"}
+    <StateBlock status="error" errorMessage={t("Impossibile leggere il tempo di gioco.", $language)} onRetry={() => void playtime.reload()} />
+  {:else}
   <div><Button label={t("Imposta tempo di gioco", $language)} variant="danger-soft" disabled={pending || running || summary === undefined} onClick={openEditor} /></div>
+  {/if}
 </Panel>
 
 <Dialog open={editorOpen} title={t("Modifica tempo di gioco", $language)} onClose={() => (editorOpen = false)}>

@@ -29,6 +29,7 @@
   import CopyButton from "../../components/ui/CopyButton.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/ui/Icon.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import { formatLibraryDetails } from "../library/library-details";
   import { sortLabel } from "../library/library-labels";
   import { defaultDescending } from "../library/library-organize";
@@ -90,6 +91,9 @@
 
 <SettingsGroup icon="library" title={t("Librerie dei giochi", $language)}>
   <p class="text-sm text-legio-fg-muted">{t("Le librerie sono le cartelle in cui Legio installa i giochi; a ogni download scegli quella da usare. Aggiungendo una cartella, Legio crea al suo interno la sottocartella Legio. Se la cartella contiene già un catalogo library.ldf, i suoi giochi vengono importati.", $language)}</p>
+  {#if $gameLibraries.status === "error" && $gameLibraries.data.length === 0}
+    <StateBlock status="error" errorMessage={t("Impossibile caricare le librerie dei giochi.", $language)} onRetry={() => void gameLibraries.reload()} />
+  {/if}
   {#each $gameLibraries.data as library (library.id)}
     {@const usage = $libraryUsage.data.find(entry => entry.libraryId === library.id)}
     <div class="flex flex-col gap-2 rounded-control bg-legio-fill p-3">
@@ -166,7 +170,9 @@
 </SettingsGroup>
 
 <SettingsGroup icon="hidden" title={t("Giochi Steam nascosti", $language)}>
-  {#if $hiddenSteamGames.data.length === 0}
+  {#if $hiddenSteamGames.status === "error" && $hiddenSteamGames.data.length === 0}
+    <StateBlock status="error" errorMessage={t("Impossibile leggere i giochi Steam nascosti.", $language)} onRetry={() => void hiddenSteamGames.load()} />
+  {:else if $hiddenSteamGames.data.length === 0}
     <p class="text-sm text-legio-fg-muted">{t("Nessun gioco Steam nascosto.", $language)}</p>
   {:else}
     {#each $hiddenSteamGames.data as game (game.id)}

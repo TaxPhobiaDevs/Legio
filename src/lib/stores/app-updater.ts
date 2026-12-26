@@ -15,6 +15,8 @@ type UpdateState = {
   checking: boolean;
   checked: boolean;
   installing: boolean;
+  // Installed, but the automatic restart failed.
+  restartRequired: boolean;
   nativeNotified: boolean;
   error: string | null;
 };
@@ -27,6 +29,7 @@ export const updateState = writable<UpdateState>({
   checking: false,
   checked: false,
   installing: false,
+  restartRequired: false,
   nativeNotified: false,
   error: null,
 });
@@ -137,10 +140,11 @@ async function performInstall(expectedVersion: string): Promise<InstallResult> {
   return "finished";
 }
 
-async function restartUpdatedApp(): Promise<void> {
+export async function restartUpdatedApp(): Promise<void> {
   try {
     await relaunch();
   } catch (error) {
+    updateState.update((state) => ({ ...state, restartRequired: true }));
     showToast(t("Impossibile riavviare Legio."), "error", { detail: toMessage(error), onRetry: () => void restartUpdatedApp() });
   }
 }

@@ -10,11 +10,13 @@
   import Panel from "../../components/ui/Panel.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import ResetSetting from "../../components/ui/ResetSetting.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import { formatLaunchArguments, parseLaunchArguments } from "../../utils/launch-arguments";
 
   let { game }: { game: Game } = $props();
   let argumentsText = $state("");
   let loading = $state(true);
+  let failed = $state(false);
 
   const autosave = createDraftAutosave<string>({
     capture: () => argumentsText,
@@ -23,16 +25,22 @@
     onError: (cause) => showToast(toMessage(cause), "error"),
   });
 
-  onMount(() => {
+  onMount(load);
+
+  function load(): void {
+    loading = true;
+    failed = false;
     void getSteamLaunchConfig(game.id)
       .then((config) => { argumentsText = formatLaunchArguments(config.arguments); autosave.setBaseline(argumentsText); })
-      .catch((cause) => { showToast(toMessage(cause), "error"); })
+      .catch((cause) => { failed = true; showToast(toMessage(cause), "error"); })
       .finally(() => (loading = false));
-  });
+  }
 </script>
 
 <Panel title={t("Argomenti di avvio Steam", $language)}>
-
+  {#if failed}
+    <StateBlock status="error" errorMessage={t("Impossibile caricare le impostazioni di avvio.", $language)} onRetry={load} />
+  {:else}
   <div class="flex items-end gap-2"><div class="min-w-0 flex-1"><TextField
     id="steam-launch-arguments"
     label={t("Opzioni di avvio", $language)}
@@ -43,5 +51,6 @@
     onblur={autosave.reportInvalid}
     oninput={(value) => (argumentsText = value)}
   /></div><ResetSetting label={t("Ripristina opzioni di avvio", $language)} disabled={loading || argumentsText === ""} onClick={() => { argumentsText = ""; }} /></div>
+  {/if}
   <p class="text-xs text-legio-fg-subtle">{t("Gli argomenti vengono passati a Steam quando avvii questo gioco da Legio.", $language)}</p>
 </Panel>

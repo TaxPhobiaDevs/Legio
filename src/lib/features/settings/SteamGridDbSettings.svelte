@@ -9,6 +9,7 @@
   import Button from "../../components/ui/Button.svelte";
   import SettingsGroup from "../../components/ui/SettingsGroup.svelte";
   import TextField from "../../components/ui/TextField.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
 
   const KEY_PAGE = "https://www.steamgriddb.com/profile/preferences/api";
 
@@ -16,6 +17,7 @@
   let replacing = $state(false);
   let input = $state("");
   let busy = $state(false);
+  let statusError = $state<string | null>(null);
   let destroyed = false;
 
   const editing = $derived(isSet === false || replacing);
@@ -26,13 +28,15 @@
   });
 
   async function refresh(): Promise<void> {
+    statusError = null;
     try {
       const value = await hasSteamGridDbKey();
       if (!destroyed) isSet = value;
     } catch (cause) {
       if (!destroyed) {
         isSet = false;
-        showToast(t("Impossibile leggere lo stato della chiave SteamGridDB.", $language), "error", { detail: toMessage(cause), onRetry: () => void refresh() });
+        statusError = toMessage(cause);
+        showToast(t("Impossibile leggere lo stato della chiave SteamGridDB.", $language), "error", { detail: statusError, onRetry: () => void refresh() });
       }
     }
   }
@@ -54,6 +58,7 @@
     input = "";
     replacing = false;
     isSet = true;
+    statusError = null;
   });
 
   const remove = () => run(async () => {
@@ -81,5 +86,8 @@
       <Button label={t("Sostituisci", $language)} variant="secondary" disabled={busy} onClick={() => { replacing = true; }} />
       <Button label={t("Rimuovi", $language)} variant="danger-soft" disabled={busy} onClick={() => void remove()} />
     </div>
+  {/if}
+  {#if statusError !== null}
+    <Callout tone="danger" variant="inline" message={t("Impossibile leggere lo stato della chiave SteamGridDB.", $language)} detail={statusError} onRetry={() => void refresh()} />
   {/if}
 </SettingsGroup>

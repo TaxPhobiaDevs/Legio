@@ -10,6 +10,7 @@
   import ConfirmDialog from "../../components/ui/ConfirmDialog.svelte";
   import CopyButton from "../../components/ui/CopyButton.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import { source, sourceBusy, addLocalSource, addSource, assignTitle, removeTitle, removeSource, refreshSource } from "../../stores/source";
   import SteamGameSearch from "../library/SteamGameSearch.svelte";
   import { pickSourceFile } from "../../services/dialog";
@@ -95,7 +96,9 @@
   </SettingsGroup>
 
   <SettingsGroup title={t("Sorgenti installate", $language)}>
-    {#if $source.data.sources.length === 0}
+    {#if $source.status === "error" && $source.data.sources.length === 0}
+      <StateBlock status="error" errorMessage={t("Impossibile leggere le sorgenti.", $language)} onRetry={() => void source.load()} />
+    {:else if $source.data.sources.length === 0}
       <p class="text-sm text-legio-fg-muted">{t("Nessuna sorgente installata.", $language)}</p>
     {:else}
       <ul class="flex flex-col gap-3">

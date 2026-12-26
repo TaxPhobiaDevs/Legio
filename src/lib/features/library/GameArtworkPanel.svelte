@@ -15,6 +15,7 @@
   import Button from "../../components/ui/Button.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
   import SteamGridDbPicker from "./SteamGridDbPicker.svelte";
   import { refreshSteamImages } from "../../services/steam-details";
   import { loadSteamDetails } from "../../stores/steam-details";
@@ -25,6 +26,7 @@
   let iconUrl = $state<string | null>(null);
   let bannerUrl = $state<string | null>(null);
   let loading = $state(true);
+  let loadError = $state<string | null>(null);
   let pending = $state(false);
   let refreshingImages = $state(false);
   let pickerOpen = $state(false);
@@ -60,6 +62,7 @@
     const banner = acquireGameArtwork(id, "banner");
     releaseArtwork = () => { icon.release(); banner.release(); };
     loading = true;
+    loadError = null;
     try {
       const [iconResult, bannerResult] = await Promise.all([icon.ready, banner.ready]);
       if (destroyed || request !== requestId) return;
@@ -67,7 +70,8 @@
       bannerUrl = bannerResult;
     } catch (cause) {
       if (!destroyed && id === artworkGameId && request === requestId) {
-        retryId = showToast(toMessage(cause), "error", { onRetry: () => void load(id) });
+        loadError = toMessage(cause);
+        retryId = showToast(loadError, "error", { onRetry: () => void load(id) });
       }
     } finally {
       if (!destroyed && request === requestId) loading = false;
@@ -156,6 +160,9 @@
           {#if bannerUrl !== null}<Button label={t("Ripristina", $language)} variant="secondary" disabled={pending} onClick={() => void reset("banner")} />{/if}
         </div>
       </section>
+      {#if loadError !== null}
+        <Callout tone="danger" variant="inline" message={t("Impossibile caricare le immagini", $language)} detail={loadError} onRetry={() => void load()} />
+      {/if}
     </div>
   {/if}
   {#if pickerOpen}<SteamGridDbPicker {game} onClose={() => { pickerOpen = false; }} />{/if}

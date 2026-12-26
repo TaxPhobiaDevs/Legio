@@ -8,6 +8,8 @@ import { createResource } from "./resource";
 
 export const diskUsage = createResource<DiskUsageSnapshot>({ games: [], computing: false }, getDiskUsage);
 export const libraryUsage = createResource<LibraryUsage[]>([], getLibraryUsage);
+/** Why the last measurement could not start, until one does. */
+export const diskUsageFailure = writable<string | null>(null);
 export const diskUsageDialogOpen = writable(false);
 
 notifyResourceErrors(diskUsage, "Impossibile leggere l’uso del disco.");
@@ -17,9 +19,12 @@ notifyResourceErrors(libraryUsage, "Impossibile leggere lo spazio occupato dalle
 export async function requestDiskUsage(gameId: string | null = null): Promise<void> {
   try {
     await refreshDiskUsage(gameId);
+    diskUsageFailure.set(null);
     await diskUsage.reload();
   } catch (error) {
-    showToast(t("Impossibile calcolare l’uso del disco."), "error", { detail: toMessage(error), onRetry: () => void requestDiskUsage(gameId) });
+    const detail = toMessage(error);
+    diskUsageFailure.set(detail);
+    showToast(t("Impossibile calcolare l’uso del disco."), "error", { detail, onRetry: () => void requestDiskUsage(gameId) });
   }
 }
 
