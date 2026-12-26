@@ -6,11 +6,12 @@
   import Button from "../../components/ui/Button.svelte";
   import Callout from "../../components/ui/Callout.svelte";
   import Logo from "../../components/ui/Logo.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import { buildRunnerOptions } from "../settings/runner-options";
-  import { onboarding, startOnboarding, changeOnboarding, changeCompatibility, chooseOnboardingDirectory, completeOnboarding, endOnboardingPreview } from "../../stores/onboarding";
+  import { loadOnboardingCompatibility, onboarding, startOnboarding, changeOnboarding, changeCompatibility, chooseOnboardingDirectory, completeOnboarding, endOnboardingPreview } from "../../stores/onboarding";
   import { appInfo } from "../../stores/app-info";
   import { launcherImport, resetLauncherImport, scanLaunchers } from "../../stores/launcher-import";
   import LauncherImportStep from "./LauncherImportStep.svelte";
@@ -77,6 +78,9 @@
       {:else if stepName === "Compatibilità Linux"}
         <p class="text-sm text-legio-fg">{t("Per i giochi Windows scegli Proton o Wine. Puoi mantenere la selezione automatica e configurare ogni gioco in seguito.", $language)}</p>
         {#if $onboarding.loading}<p role="status">{t("Caricamento...", $language)}</p>{/if}
+        {#if !$onboarding.loading && $onboarding.compatibility === null}
+          <StateBlock status="error" errorMessage={t("Impossibile leggere i default di compatibilità.", $language)} onRetry={() => void loadOnboardingCompatibility()} />
+        {/if}
         {#if $onboarding.compatibility}
           <SelectField id="onboarding-runner" label={t("Runner", $language)} value={$onboarding.compatibility.runnerPath ?? ""} disabled={$onboarding.loading}
             options={buildRunnerOptions($onboarding.runners, $onboarding.compatibility.runnerPath, t("Scelta automatica", $language))}
@@ -88,7 +92,9 @@
           </div>
           <Toggle label={t("Log di debug", $language)} checked={$onboarding.compatibility.debugLogging} onChange={(checked) => changeCompatibility({ debugLogging: checked })} />
         {/if}
-        {#if !$onboarding.loading && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
+        {#if !$onboarding.loading && $onboarding.compatibility !== null && $onboarding.runnersFailed}
+          <Callout tone="warning" variant="inline" message={t("Impossibile leggere i runner disponibili.", $language)} onRetry={() => void loadOnboardingCompatibility()} />
+        {:else if !$onboarding.loading && !$onboarding.runnersFailed && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
       {:else if stepName === "Importa da altri launcher"}
         <LauncherImportStep />
       {:else}
