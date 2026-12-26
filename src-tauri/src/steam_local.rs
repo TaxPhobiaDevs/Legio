@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ const MAX_OBJECT_DEPTH: usize = 32;
 const MAX_APPINFO_BYTES: usize = 256 * 1024 * 1024;
 const MAX_APPINFO_KEYS: usize = 100_000;
 const MAX_APPINFO_RECORDS: usize = 100_000;
+const SHARD_COUNT: usize = 256;
 
 /// Metadata declared by an app manifest, not proof that its files are installed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -477,17 +478,26 @@ fn appinfo_signature(path: &Path) -> io::Result<AppInfoSignature> {
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppType {
+    Game,
+    NonGame,
+    Unknown,
+}
+
+type AppTypes = HashMap<u32, AppType>;
+
 struct AppTypeCache {
     path: PathBuf,
     signature: AppInfoSignature,
-    types: Arc<HashMap<u32, bool>>,
+    types: Arc<AppTypes>,
 }
 
-fn cached_appinfo_types(path: &Path) -> io::Result<Option<Arc<HashMap<u32, bool>>>> {
+fn cached_appinfo_types(path: &Path, shard: Option<u8>) -> io::Result<Option<Arc<AppTypes>>> {
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<Vec<AppTypeCache>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<VecDeque<AppTypeCache>>> = OnceLock::new();
     let signature = appinfo_signature(path)?;
-    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
     {
         let entries = cache
             .lock()
@@ -500,7 +510,11 @@ fn cached_appinfo_types(path: &Path) -> io::Result<Option<Arc<HashMap<u32, bool>
         }
     }
     let bytes = read_bounded_metadata(path, MAX_APPINFO_BYTES)?;
-    let Some(types) = parse_appinfo_types(&bytes).map(Arc::new) else {
+    let parsed = match shard {
+        Some(index) => parse_appinfo_shard(&bytes, index),
+        None => parse_appinfo_types(&bytes),
+    };
+    let Some(types) = parsed.map(Arc::new) else {
         return Ok(None);
     };
     if appinfo_signature(path)? == signature {
@@ -508,10 +522,16 @@ fn cached_appinfo_types(path: &Path) -> io::Result<Option<Arc<HashMap<u32, bool>
             .lock()
             .map_err(|_| io::Error::other("Steam app type cache is unavailable"))?;
         entries.retain(|entry| entry.path != path);
-        if entries.len() == 4 {
-            entries.remove(0);
+        // Allow four installations while keeping the previous total record budget.
+        let mut records =
+            entries.iter().map(|entry| entry.types.len()).sum::<usize>() + types.len();
+        while entries.len() >= 4 * (SHARD_COUNT + 1) || records > 4 * MAX_APPINFO_RECORDS {
+            let Some(oldest) = entries.pop_front() else {
+                break;
+            };
+            records -= oldest.types.len();
         }
-        entries.push(AppTypeCache {
+        entries.push_back(AppTypeCache {
             path: path.to_path_buf(),
             signature,
             types: Arc::clone(&types),
@@ -547,7 +567,7 @@ fn appinfo_object(
     keys: &[&[u8]],
     depth: usize,
     in_common: bool,
-    app_type: &mut Option<bool>,
+    app_type: &mut Option<AppType>,
 ) -> Option<()> {
     if depth > MAX_OBJECT_DEPTH {
         return None;
@@ -571,13 +591,15 @@ fn appinfo_object(
             )?,
             1 => {
                 let value = read_cstr(bytes, offset)?;
-                if in_common
-                    && key == b"type"
-                    && app_type
-                        .replace(value.eq_ignore_ascii_case(b"game"))
-                        .is_some()
-                {
-                    return None;
+                if in_common && key == b"type" {
+                    let kind = if value.eq_ignore_ascii_case(b"game") {
+                        AppType::Game
+                    } else {
+                        AppType::NonGame
+                    };
+                    if app_type.replace(kind).is_some() {
+                        return None;
+                    }
                 }
             }
             2..=4 | 6 => *offset = offset.checked_add(4)?,
@@ -598,7 +620,73 @@ fn appinfo_object(
     }
 }
 
-fn parse_appinfo_types(bytes: &[u8]) -> Option<HashMap<u32, bool>> {
+fn appinfo_shard(mut id: u32) -> u8 {
+    // Steam uses the low byte of the MurmurHash3 finalizer.
+    id = (id ^ (id >> 16)).wrapping_mul(0x85eb_ca6b);
+    id = (id ^ (id >> 13)).wrapping_mul(0xc2b2_ae35);
+    (id ^ (id >> 16)) as u8
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
+}
+
+fn parse_appinfo_shard(bytes: &[u8], shard: u8) -> Option<AppTypes> {
+    let mut offset = 0;
+    if read_u32(bytes, &mut offset)? != 0x0756_442a
+        || read_u32(bytes, &mut offset)? != 1
+        || read_u32(bytes, &mut offset)? != u32::from(shard)
+        || read_u32(bytes, &mut offset)? as usize != SHARD_COUNT
+    {
+        return None;
+    }
+    let count = read_u32(bytes, &mut offset)? as usize;
+    let index_size = read_u32(bytes, &mut offset)? as usize;
+    let _string_count = read_u32(bytes, &mut offset)?;
+    let table_size = read_u32(bytes, &mut offset)? as usize;
+    let data_size = read_u32(bytes, &mut offset)?;
+    let index_crc = read_u32(bytes, &mut offset)?;
+    let header_crc = read_u32(bytes, &mut offset)?;
+    let index_end = offset.checked_add(index_size)?;
+    let data_start = index_end.checked_add(table_size)?;
+    if count > MAX_APPINFO_RECORDS
+        || data_start.checked_add(data_size as usize)? != bytes.len()
+        || crc32(bytes.get(..40)?) != header_crc
+        || crc32(bytes.get(offset..data_start)?) != index_crc
+    {
+        return None;
+    }
+
+    let index = bytes.get(offset..index_end)?;
+    let mut cursor = 0;
+    let mut types = AppTypes::new();
+    for _ in 0..count {
+        let id = read_u32(index, &mut cursor)?;
+        let start = read_u32(index, &mut cursor)?;
+        let size = read_u32(index, &mut cursor)?;
+        let summary_size = read_u32(index, &mut cursor)? as usize;
+        if id == 0 || appinfo_shard(id) != shard || start.checked_add(size)? > data_size {
+            return None;
+        }
+        let end = cursor.checked_add(summary_size)?;
+        let summary = index.get(cursor..end)?;
+        // The type follows two u32s, a token, a prerelease byte and a SHA-1.
+        let kind = match u32::from_le_bytes(summary.get(37..41)?.try_into().ok()?) {
+            0 => AppType::Unknown,
+            1 => AppType::Game,
+            _ => AppType::NonGame,
+        };
+        if types.insert(id, kind).is_some() {
+            return None;
+        }
+        cursor = end;
+    }
+    (cursor == index.len()).then_some(types)
+}
+
+fn parse_appinfo_types(bytes: &[u8]) -> Option<AppTypes> {
     if bytes.len() > MAX_APPINFO_BYTES {
         return None;
     }
@@ -655,8 +743,8 @@ fn parse_appinfo_types(bytes: &[u8]) -> Option<HashMap<u32, bool>> {
         if data.get(cursor) != Some(&8) || cursor + 1 != data.len() {
             return None;
         }
-        if let Some(is_game) = app_type {
-            types.insert(app_id, is_game);
+        if let Some(kind) = app_type {
+            types.insert(app_id, kind);
         }
         offset = end;
     }
@@ -909,20 +997,70 @@ fn scan_saved_accounts_in(roots: impl IntoIterator<Item = PathBuf>) -> SavedStea
     result
 }
 
-fn lookup_app_is_game(maps: &[Arc<HashMap<u32, bool>>], app_id: u32) -> Option<bool> {
-    if maps.len() == 1 {
-        return maps[0].get(&app_id).copied();
-    }
+fn appinfo_directory(path: PathBuf) -> io::Result<Option<PathBuf>> {
+    Ok(fs::symlink_metadata(&path)?.is_dir().then_some(path))
+}
 
-    let mut result = None;
-    for map in maps {
-        match map.get(&app_id) {
-            Some(false) => return Some(false),
-            Some(true) => result = Some(true),
-            None => {}
+fn appinfo_result<T>(
+    result: io::Result<Option<T>>,
+    diagnostics: &mut Vec<SteamDiagnostic>,
+) -> Option<T> {
+    match result {
+        Ok(Some(value)) => return Some(value),
+        Ok(None) => diagnostics.push(SteamDiagnostic::new(
+            SteamDiagnosticKind::InvalidAppTypeMetadata,
+            None,
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => diagnostics.push(SteamDiagnostic::new(
+            SteamDiagnosticKind::AppTypeMetadataRead,
+            Some(format!("{:?}", error.kind())),
+        )),
+    }
+    None
+}
+
+fn installed_app_types(
+    libraries: &[PathBuf],
+    installed: &HashMap<u8, Vec<InstalledSteamGame>>,
+    diagnostics: &mut Vec<SteamDiagnostic>,
+) -> AppTypes {
+    let mut types = AppTypes::new();
+    for root in libraries.iter().filter_map(|path| path.parent()) {
+        let Some(cache) = appinfo_result(appinfo_directory(root.join("appcache")), diagnostics)
+        else {
+            continue;
+        };
+        let directory = appinfo_result(appinfo_directory(cache.join("appinfo")), diagnostics);
+        let legacy = appinfo_result(
+            cached_appinfo_types(&cache.join("appinfo.vdf"), None),
+            diagnostics,
+        );
+        for (&index, apps) in installed {
+            let shard = directory.as_ref().and_then(|directory| {
+                let path = directory.join(format!("appinfo_{index:02x}.vdf"));
+                appinfo_result(cached_appinfo_types(&path, Some(index)), diagnostics)
+            });
+            for app in apps {
+                let id = app.app_id;
+                let kind = shard
+                    .as_ref()
+                    .and_then(|map| map.get(&id))
+                    .or_else(|| legacy.as_ref()?.get(&id));
+                // A non-game in any installation takes precedence across roots.
+                match kind {
+                    Some(AppType::Game) => {
+                        types.entry(id).or_insert(AppType::Game);
+                    }
+                    Some(AppType::NonGame) => {
+                        types.insert(id, AppType::NonGame);
+                    }
+                    _ => {}
+                }
+            }
         }
     }
-    result
+    types
 }
 
 pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> SteamScan {
@@ -968,7 +1106,6 @@ pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> St
     }
     let mut seen_libraries = HashSet::new();
     let mut resolved_libraries = Vec::new();
-    let mut app_types = Vec::new();
     for library in libraries {
         let steamapps = match dunce::canonicalize(library) {
             Ok(path) => path,
@@ -983,25 +1120,12 @@ pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> St
         if !seen_libraries.insert(steamapps.clone()) {
             continue;
         }
-        if let Some(root) = steamapps.parent() {
-            let path = root.join("appcache/appinfo.vdf");
-            match cached_appinfo_types(&path) {
-                Ok(Some(types)) => app_types.push(types),
-                Ok(None) => scan
-                    .diagnostics
-                    .push(SteamDiagnostic::new(InvalidAppTypeMetadata, None)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => scan.diagnostics.push(SteamDiagnostic::new(
-                    AppTypeMetadataRead,
-                    Some(format!("{:?}", error.kind())),
-                )),
-            }
-        }
         resolved_libraries.push(steamapps);
     }
     let mut seen_games = HashSet::new();
-    for steamapps in resolved_libraries {
-        let entries = match fs::read_dir(&steamapps) {
+    let mut by_shard = HashMap::<u8, Vec<InstalledSteamGame>>::new();
+    for steamapps in &resolved_libraries {
+        let entries = match fs::read_dir(steamapps) {
             Ok(entries) => entries,
             Err(error) => {
                 scan.diagnostics.push(SteamDiagnostic::new(
@@ -1101,17 +1225,24 @@ pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> St
                     install_dir: game.install_dir,
                     install_path: install_path.to_owned(),
                 };
-                match lookup_app_is_game(&app_types, installed.app_id) {
-                    Some(true) => scan.games.push(installed),
-                    Some(false) => scan.excluded_non_games.push(installed),
-                    None => scan.diagnostics.push(SteamDiagnostic::for_app(
-                        UnverifiedGameType,
-                        Some(installed.app_id),
-                        Some(installed.name),
-                        None,
-                    )),
-                }
+                by_shard
+                    .entry(appinfo_shard(installed.app_id))
+                    .or_default()
+                    .push(installed);
             }
+        }
+    }
+    let app_types = installed_app_types(&resolved_libraries, &by_shard, &mut scan.diagnostics);
+    for installed in by_shard.into_values().flatten() {
+        match app_types.get(&installed.app_id) {
+            Some(AppType::Game) => scan.games.push(installed),
+            Some(AppType::NonGame) => scan.excluded_non_games.push(installed),
+            _ => scan.diagnostics.push(SteamDiagnostic::for_app(
+                UnverifiedGameType,
+                Some(installed.app_id),
+                Some(installed.name),
+                None,
+            )),
         }
     }
     scan.diagnostics.sort_by_key(|diagnostic| diagnostic.app_id);
@@ -1325,8 +1456,8 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let path = root.join("appinfo.vdf");
         fs::write(&path, appinfo_fixture(&[(1, "Game")])).unwrap();
-        let first = cached_appinfo_types(&path).unwrap().unwrap();
-        let second = cached_appinfo_types(&path).unwrap().unwrap();
+        let first = cached_appinfo_types(&path, None).unwrap().unwrap();
+        let second = cached_appinfo_types(&path, None).unwrap().unwrap();
         assert!(std::sync::Arc::ptr_eq(&first, &second));
         let modified = fs::metadata(&path).unwrap().modified().unwrap();
         fs::remove_file(&path).unwrap();
@@ -1340,11 +1471,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            cached_appinfo_types(&path).unwrap().unwrap().get(&1),
-            Some(&false)
+            cached_appinfo_types(&path, None).unwrap().unwrap().get(&1),
+            Some(&AppType::NonGame)
         );
         fs::write(&path, b"invalid").unwrap();
-        assert!(cached_appinfo_types(&path).unwrap().is_none());
+        assert!(cached_appinfo_types(&path, None).unwrap().is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1353,7 +1484,7 @@ mod tests {
         let mut bytes = appinfo_fixture(&[(1, "Game")]);
         assert_eq!(
             parse_appinfo_types(&bytes).and_then(|types| types.get(&1).copied()),
-            Some(true)
+            Some(AppType::Game)
         );
         bytes.pop();
         assert!(parse_appinfo_types(&bytes).is_none());

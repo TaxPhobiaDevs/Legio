@@ -117,6 +117,8 @@ mod tests {
     use std::{fs, path::PathBuf};
 
     use crate::database::{CreateGameInput, UpdateGameInput};
+    use crate::steam_local::SteamDiagnosticKind;
+    use crate::steam_shortcuts::crc32;
 
     use super::*;
 
@@ -131,15 +133,8 @@ mod tests {
         }
 
         fn install(&self, app_id: u32, name: &str, directory: &str) {
+            self.manifest(app_id, name, directory);
             let steamapps = self.0.join("steam/steamapps");
-            fs::create_dir_all(steamapps.join("common").join(directory)).unwrap();
-            fs::write(
-                steamapps.join(format!("appmanifest_{app_id}.acf")),
-                format!(
-                    r#""AppState" {{ "appid" "{app_id}" "name" "{name}" "installdir" "{directory}" }}"#
-                ),
-            )
-            .unwrap();
             let mut ids = fs::read_dir(&steamapps)
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name())
@@ -162,6 +157,56 @@ mod tests {
             .unwrap();
         }
 
+        fn manifest(&self, app_id: u32, name: &str, directory: &str) {
+            let steamapps = self.0.join("steam/steamapps");
+            fs::create_dir_all(steamapps.join("common").join(directory)).unwrap();
+            fs::write(
+                steamapps.join(format!("appmanifest_{app_id}.acf")),
+                format!(
+                    r#""AppState" {{ "appid" "{app_id}" "name" "{name}" "installdir" "{directory}" }}"#
+                ),
+            )
+            .unwrap();
+        }
+
+        fn shard(&self, shard: u32, entries: &[(u32, u32)]) -> PathBuf {
+            let mut index = Vec::new();
+            for &(id, kind) in entries {
+                let summary_size = if index.is_empty() { 80u32 } else { 64 };
+                index.extend(id.to_le_bytes());
+                index.extend([0; 8]);
+                index.extend(summary_size.to_le_bytes());
+                index.extend([0; 37]);
+                index.extend(kind.to_le_bytes());
+                index.resize(index.len() + summary_size as usize - 41, 0);
+            }
+            // The first CRC includes the string table and ends before the data.
+            let index_size = index.len() as u32;
+            let table = b"type\0";
+            index.extend_from_slice(table);
+            let header = [
+                0x0756_442a,
+                1,
+                shard,
+                256,
+                entries.len() as u32,
+                index_size,
+                1,
+                table.len() as u32,
+                1,
+                crc32(&index),
+            ];
+            let mut bytes: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
+            bytes.extend(crc32(&bytes).to_le_bytes());
+            bytes.extend(index);
+            bytes.push(0);
+            let directory = self.0.join("steam/appcache/appinfo");
+            fs::create_dir_all(&directory).unwrap();
+            let path = directory.join(format!("appinfo_{shard:02x}.vdf"));
+            fs::write(&path, bytes).unwrap();
+            path
+        }
+
         fn scan(&self) -> SteamScan {
             steam_local::scan_installations([self.0.join("steam")])
         }
@@ -171,6 +216,81 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn reads_variable_shard_summaries() {
+        let fixture = Fixture::new();
+        // All three IDs hash to b7.
+        fixture.manifest(1, "Game", "Game");
+        fixture.manifest(62, "Tool", "Tool");
+        fixture.manifest(388, "Pending", "Pending");
+        fixture.shard(0xb7, &[(1, 1), (62, 4), (388, 0)]);
+
+        let scan = fixture.scan();
+        assert_eq!(scan.games.len(), 1);
+        assert_eq!(scan.games[0].app_id, 1);
+        assert_eq!(scan.excluded_non_games.len(), 1);
+        assert_eq!(scan.excluded_non_games[0].app_id, 62);
+        assert_eq!(scan.diagnostics.len(), 1);
+        assert_eq!(
+            scan.diagnostics[0].kind,
+            SteamDiagnosticKind::UnverifiedGameType
+        );
+        assert_eq!(scan.diagnostics[0].app_id, Some(388));
+    }
+
+    #[test]
+    fn isolates_truncated_shards() {
+        let fixture = Fixture::new();
+        fixture.manifest(1, "Game", "Game");
+        fixture.manifest(2, "Other", "Other");
+        fixture.shard(0xb7, &[(1, 1)]);
+        let path = fixture.shard(0x06, &[(2, 1)]);
+        assert_eq!(fixture.scan().games.len(), 2);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(60)
+            .unwrap();
+
+        let scan = fixture.scan();
+        assert_eq!(scan.games.len(), 1);
+        assert_eq!(scan.games[0].app_id, 1);
+        assert_eq!(scan.diagnostics.len(), 2);
+        assert_eq!(
+            scan.diagnostics[0].kind,
+            SteamDiagnosticKind::InvalidAppTypeMetadata
+        );
+        assert_eq!(
+            scan.diagnostics[1].kind,
+            SteamDiagnosticKind::UnverifiedGameType
+        );
+        assert_eq!(scan.diagnostics[1].app_id, Some(2));
+    }
+
+    #[test]
+    fn shards_override_legacy_types() {
+        let fixture = Fixture::new();
+        fixture.manifest(1, "Game", "Game");
+        fixture.manifest(62, "Legacy", "Legacy");
+        fixture.manifest(388, "Pending", "Pending");
+        fixture.shard(0xb7, &[(1, 1), (388, 0)]);
+        fs::write(
+            fixture.0.join("steam/appcache/appinfo.vdf"),
+            steam_local::appinfo_fixture(&[(1, "Tool"), (62, "Game"), (388, "Game")]),
+        )
+        .unwrap();
+
+        let scan = fixture.scan();
+        assert_eq!(
+            scan.games.iter().map(|app| app.app_id).collect::<Vec<_>>(),
+            [1, 62]
+        );
+        assert!(scan.excluded_non_games.is_empty());
+        assert_eq!(scan.diagnostics.len(), 1);
+        assert_eq!(scan.diagnostics[0].app_id, Some(388));
     }
 
     #[test]
