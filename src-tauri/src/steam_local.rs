@@ -912,8 +912,12 @@ pub(crate) fn resolve_steam_installation_in(
             // A library on a disconnected drive may still hold the game.
             unreadable |= !library.is_dir();
             let steamapps = library.join("steamapps");
-            let Ok(common) = dunce::canonicalize(steamapps.join("common")) else {
-                continue;
+            let common = match dunce::canonicalize(steamapps.join("common")) {
+                Ok(common) => common,
+                Err(error) => {
+                    unreadable |= error.kind() != io::ErrorKind::NotFound;
+                    continue;
+                }
             };
             if let Some(path) = &existing {
                 if path.starts_with(&common) {
@@ -926,7 +930,7 @@ pub(crate) fn resolve_steam_installation_in(
                 continue;
             }
             let manifest = steamapps.join(format!("appmanifest_{app_id}.acf"));
-            if !manifest.exists() {
+            if matches!(manifest.try_exists(), Ok(false)) {
                 continue;
             }
             match read_installed_app(&manifest, &app_id.to_string(), Some(&common)) {
@@ -948,7 +952,7 @@ pub(crate) fn resolve_steam_installation_in(
     }
     if existing.is_none() && unreadable {
         return Err(
-            "The game's folder was not found and some Steam libraries could not be read. Check that their drives are connected and retry."
+            "The game's folder was not found and some Steam libraries could not be read. Connect their drives and retry, or install the game again if it was removed."
                 .to_owned(),
         );
     }
