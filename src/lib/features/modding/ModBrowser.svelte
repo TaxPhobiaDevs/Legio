@@ -3,6 +3,7 @@
   import { t, language } from "../../i18n";
   import Badge from "../../components/ui/Badge.svelte";
   import Button from "../../components/ui/Button.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
   import Pagination from "../../components/ui/Pagination.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
@@ -57,6 +58,7 @@
   let items = $state<PackageSummary[]>([]);
   let total = $state(0);
   let status = $state<LoadStatus>("idle");
+  let searchError = $state<string | null>(null);
   let page = $state(1);
   let loadingPage = $state(false);
   let categories = $state<string[]>([]);
@@ -80,6 +82,7 @@
     const query = packageQuery(filters, (target - 1) * pageSize);
     if (fresh) status = "loading";
     else loadingPage = true;
+    searchError = null;
     try {
       const result = await searchMods(ecosystemGameId, query);
       if (current !== request) return;
@@ -90,6 +93,7 @@
     } catch (error) {
       if (current !== request) return;
       const detail = toMessage(error);
+      searchError = detail;
       showToast(detail, "error", { onRetry: () => { if (current === request) void search(target, fresh); } });
       status = fresh ? "error" : status;
     } finally {
@@ -190,7 +194,13 @@
       </div>
     </div>
     <!-- The line is always there, so the results do not move when the count appears. -->
-    <p class="min-h-lh text-xs text-legio-fg-muted">{#if items.length > 0}{t("{0} risultati", $language, [total])}{/if}</p>
+    <div class="min-h-lh text-xs text-legio-fg-muted">
+      {#if items.length > 0 && status === "error"}
+        <Callout tone="danger" variant="inline" message={t("Impossibile cercare le mod.", $language)} detail={searchError} onRetry={() => void search(1, true)} />
+      {:else if items.length > 0}
+        <p>{t("{0} risultati", $language, [total])}</p>
+      {/if}
+    </div>
   </div>
 
   <StateBlock
@@ -201,6 +211,8 @@
     skeletonClass="h-20"
     emptyIcon="search"
     {emptyMessage}
+    errorMessage={t("Impossibile cercare le mod.", $language)}
+    onRetry={() => void search(1, true)}
   />
 
   {#if items.length > 0}

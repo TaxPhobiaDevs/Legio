@@ -4,6 +4,7 @@
   import { activePalette, themePresets } from "../../services/appearance";
   import ThemeSettings from "../settings/ThemeSettings.svelte";
   import Button from "../../components/ui/Button.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
   import Logo from "../../components/ui/Logo.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
@@ -62,6 +63,9 @@
           <Button label={t("Imposta cartella...", $language)} variant="secondary" onClick={() => void chooseOnboardingDirectory()} />
           <Button label={t("Usa cartella predefinita", $language)} variant="secondary" onClick={() => changeOnboarding({ downloadPath: null })} />
         </div>
+        {#if $launcherImport.scanError !== null}
+          <Callout tone="warning" variant="inline" message={t("Impossibile rilevare gli altri launcher.", $language)} detail={$launcherImport.scanError} onRetry={() => void scanLaunchers()} />
+        {/if}
       {:else if stepName === "Come vuoi usare Legio"}
         {#if $appInfo.data.trayAvailable}
         <Toggle label={t("Riduci nell'area di notifica alla chiusura", $language)} checked={$onboarding.draft.closeToTray} onChange={(checked) => changeOnboarding({ closeToTray: checked })} />

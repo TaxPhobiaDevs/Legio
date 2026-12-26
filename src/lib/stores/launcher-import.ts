@@ -11,9 +11,10 @@ interface State {
   selected: string[];
   results: ImportItem[];
   importing: boolean;
+  scanError: string | null;
 }
 
-const initial = (): State => ({ groups: [], selected: [], results: [], importing: false });
+const initial = (): State => ({ groups: [], selected: [], results: [], importing: false, scanError: null });
 export const launcherImport = writable<State>(initial());
 let scanId = 0;
 
@@ -44,7 +45,10 @@ export async function scanLaunchers(): Promise<void> {
     });
     if (details.length > 0) showToast(t("Rilevamento dei launcher completato con avvisi."), "warning", { detail: details.join("\n") });
   } catch (error) {
-    if (request === scanId) showToast(t("Impossibile rilevare gli altri launcher."), "warning", { detail: toMessage(error), onRetry: () => void scanLaunchers() });
+    if (request !== scanId) return;
+    const scanError = toMessage(error);
+    launcherImport.update((state) => ({ ...state, scanError }));
+    showToast(t("Impossibile rilevare gli altri launcher."), "warning", { detail: scanError, onRetry: () => void scanLaunchers() });
   }
 }
 

@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { t, language } from "../../i18n";
   import Button from "../../components/ui/Button.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
   import Panel from "../../components/ui/Panel.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import { launchStateByGame } from "../../stores/launch";
   import {
     busyProfiles,
@@ -89,7 +91,9 @@
       <Button label={t("Gestisci mod", $language)} variant="secondary" size="sm" onClick={() => openModManager(gameId, "game")} />
     {/snippet}
     <div class="flex flex-col gap-3">
-      {#if bound}
+      {#if bound && $profiles.status === "error" && $profiles.data.length === 0}
+        <StateBlock status="error" errorMessage={t("Impossibile caricare i profili mod.", $language)} onRetry={() => void profiles.reload()} />
+      {:else if bound}
         {#key revision}
           <SelectField
             id="detail-mod-profile"
@@ -100,15 +104,19 @@
             onChange={(value) => void change(value)}
           />
         {/key}
-        <p class="text-sm text-legio-fg-muted">
-          {#if profile === null}
-            {t("Il gioco si avvia senza mod.", $language)}
-          {:else if modCount === 1}
-            {t("1 mod in questo profilo.", $language)}
-          {:else}
-            {t("{0} mod in questo profilo.", $language, [modCount])}
-          {/if}
-        </p>
+        {#if mods !== null && $mods?.status === "error" && modCount === 0}
+          <Callout tone="danger" variant="inline" message={t("Impossibile caricare le mod del profilo.", $language)} detail={$mods.error} onRetry={() => void mods.reload()} />
+        {:else}
+          <p class="text-sm text-legio-fg-muted">
+            {#if profile === null}
+              {t("Il gioco si avvia senza mod.", $language)}
+            {:else if modCount === 1}
+              {t("1 mod in questo profilo.", $language)}
+            {:else}
+              {t("{0} mod in questo profilo.", $language, [modCount])}
+            {/if}
+          </p>
+        {/if}
       {:else}
         <p class="text-sm text-legio-fg-muted">
           {t("Mod disponibili su Thunderstore per {0}. Apri il gestore per creare il primo profilo.", $language, [game.displayName ?? game.name])}

@@ -33,6 +33,7 @@
   import { formatLibraryDetails } from "../library/library-details";
   import { sortLabel } from "../library/library-labels";
   import { defaultDescending } from "../library/library-organize";
+  import Callout from "../../components/ui/Callout.svelte";
   import LibraryUsageBar from "./LibraryUsageBar.svelte";
   import RemoveLibraryDialog from "./RemoveLibraryDialog.svelte";
 
@@ -117,6 +118,9 @@
       {/if}
     </div>
   {/each}
+  {#if $libraryUsage.status === "error"}
+    <Callout tone="danger" variant="inline" message={t("Impossibile leggere lo spazio occupato dalle librerie.", $language)} detail={$libraryUsage.error} onRetry={() => void libraryUsage.reload()} />
+  {/if}
   <div class="flex flex-wrap gap-2">
     <Button label={t("Aggiungi libreria...", $language)} variant="secondary" disabled={pending} onClick={() => void addLibrary()}>
       <Icon name="plus" />

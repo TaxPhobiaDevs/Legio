@@ -1586,5 +1586,8 @@
   "Impossibile caricare i giochi di Thunderstore.": "Could not load the Thunderstore games.",
   "Impossibile caricare i giochi con supporto alle mod.": "Could not load the games that support mods.",
   "Impossibile leggere i runner disponibili.": "Could not read the available runners.",
-  "Riavvia Legio": "Restart Legio"
+  "Riavvia Legio": "Restart Legio",
+  "Impossibile cercare le mod.": "Could not search for mods.",
+  "Impossibile caricare i profili mod.": "Could not load the mod profiles.",
+  "Impossibile caricare le mod del profilo.": "Could not load the profile's mods."
 }
