@@ -23,6 +23,8 @@ The zip holds the app version and build, OS, architecture and desktop session, a
 
 Application and network logging are separate and off by default. Application logs use `app.txt` and `app.previous.txt`, up to 256 KiB each. Turning logging off preserves existing files.
 
+The first Steam library scan with logging enabled records a `steam_scan` entry, even when it finds no games. It lists the number of games and excluded apps, plus counts by diagnostic kind. It omits names, app IDs and paths. Later scans in the same session log only when those counts change.
+
 On Windows, installed-build logs are in `%LOCALAPPDATA%\dev.fraa2a.legio\logs`. Development builds use a [separate profile](DEVELOPMENT.md).
 
 A crash may leave no final log entry. Review logs before sharing, even with redaction enabled.

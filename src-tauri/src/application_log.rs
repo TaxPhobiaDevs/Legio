@@ -166,9 +166,15 @@ impl ApplicationLog {
         status
     }
 
-    fn enqueue(&self, level: &'static str, event: &'static str, message: String, durable: bool) {
+    fn enqueue(
+        &self,
+        level: &'static str,
+        event: &'static str,
+        message: String,
+        durable: bool,
+    ) -> bool {
         if !self.enabled.load(Ordering::Acquire) {
-            return;
+            return false;
         }
         let sender = self.background_queue.get_or_init(|| {
             let (sender, receiver) = std::sync::mpsc::sync_channel::<QueuedRecord>(256);
@@ -203,7 +209,9 @@ impl ApplicationLog {
             .is_err()
         {
             self.queue_dropped.fetch_add(1, Ordering::Relaxed);
+            return false;
         }
+        true
     }
 
     pub(crate) fn set_enabled(&self, enabled: bool) {
@@ -546,10 +554,11 @@ pub(crate) fn failure(context: &'static str, error: impl std::fmt::Display) {
     }
 }
 
-pub(crate) fn state_change(context: &'static str, message: &str) {
-    if let Some(log) = APPLICATION_LOG.get() {
-        log.enqueue("info", context, message.to_owned(), true);
-    }
+/// Returns whether the change was queued for logging.
+pub(crate) fn state_change(context: &'static str, message: &str) -> bool {
+    APPLICATION_LOG
+        .get()
+        .is_some_and(|log| log.enqueue("info", context, message.to_owned(), true))
 }
 
 pub(crate) fn artwork_summary(message: String) {

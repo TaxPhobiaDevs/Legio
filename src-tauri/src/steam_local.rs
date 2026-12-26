@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -202,7 +202,7 @@ pub struct InstalledSteamGame {
     pub install_path: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SteamDiagnosticKind {
     MissingRoots,
@@ -263,6 +263,31 @@ pub struct SteamScan {
     pub diagnostics: Vec<SteamDiagnostic>,
     #[serde(skip)]
     pub(crate) excluded_non_games: Vec<InstalledSteamGame>,
+}
+
+impl SteamScan {
+    fn log_summary(&self) -> String {
+        let mut counts = BTreeMap::new();
+        for diagnostic in &self.diagnostics {
+            *counts.entry(diagnostic.kind).or_insert(0usize) += 1;
+        }
+        format!(
+            "games={} excluded={} diagnostics={counts:?}",
+            self.games.len(),
+            self.excluded_non_games.len(),
+        )
+    }
+
+    fn log_if_changed(&self) {
+        static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let summary = self.log_summary();
+        let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+        if last.as_ref() != Some(&summary)
+            && crate::application_log::state_change("steam_scan", &summary)
+        {
+            *last = Some(summary);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -952,17 +977,19 @@ pub(crate) fn steam_registry_path(steam_root: &Path) -> Result<PathBuf, String> 
 }
 
 pub fn scan_default_installations() -> SteamScan {
-    let Some(roots) = default_steam_roots() else {
-        return SteamScan {
+    let scan = match default_steam_roots() {
+        Some(roots) => scan_installations(roots),
+        None => SteamScan {
             games: Vec::new(),
             diagnostics: vec![SteamDiagnostic::new(
                 SteamDiagnosticKind::MissingRoots,
                 Some(MISSING_STEAM_ROOTS.to_owned()),
             )],
             excluded_non_games: Vec::new(),
-        };
+        },
     };
-    scan_installations(roots)
+    scan.log_if_changed();
+    scan
 }
 
 pub fn scan_saved_accounts() -> SavedSteamAccounts {
@@ -1478,6 +1505,27 @@ mod tests {
             vec![2]
         );
         assert!(scan.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn scan_summary_only_contains_counts() {
+        let fixture = Fixture::new();
+        let root = fixture.library("private-library", 400);
+        fs::write(root.join("appcache/appinfo.vdf"), b"invalid").unwrap();
+        let mut scan = scan_installations([root]);
+        scan.diagnostics.push(SteamDiagnostic::for_app(
+            SteamDiagnosticKind::UnverifiedGameType,
+            Some(570),
+            Some("Private name".to_owned()),
+            Some("Private detail".to_owned()),
+        ));
+        let summary = scan.log_summary();
+        assert_eq!(
+            summary,
+            "games=0 excluded=0 diagnostics={InvalidAppTypeMetadata: 1, UnverifiedGameType: 2}"
+        );
+        scan.diagnostics.reverse();
+        assert_eq!(scan.log_summary(), summary);
     }
 
     #[test]
