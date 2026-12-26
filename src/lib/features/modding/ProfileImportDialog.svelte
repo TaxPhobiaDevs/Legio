@@ -100,7 +100,7 @@
       const picked = await pickModProfileFile();
       if (picked !== null) path = picked;
     } catch (reason) {
-      showToast(toMessage(reason), "error", { persistent: true });
+      showToast(toMessage(reason), "error");
     }
   }
 
@@ -155,7 +155,7 @@
       await cancelModInstall(progress.profileId);
     } catch (reason) {
       cancelling = false;
-      showToast(toMessage(reason), "error", { persistent: true });
+      showToast(toMessage(reason), "error");
     }
   }
   function announceImport(result: ProfileImportOutcome, updated: boolean): { message: string; missing: number } {

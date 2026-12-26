@@ -98,7 +98,7 @@
       if (cancelled) return;
       customBannerUrl = bannerUrl;
       customIconUrl = iconUrl;
-    }, (cause: unknown) => { if (!cancelled) showToast(toMessage(cause), "error", { persistent: true }); });
+    }, (cause: unknown) => { if (!cancelled) showToast(toMessage(cause), "error"); });
     return () => { cancelled = true; banner.release(); icon.release(); };
   });
 

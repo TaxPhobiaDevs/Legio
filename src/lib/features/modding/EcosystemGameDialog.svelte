@@ -64,7 +64,7 @@
       onClose();
     } catch (cause) {
       confirmingRebind = false;
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       pending = false;
     }

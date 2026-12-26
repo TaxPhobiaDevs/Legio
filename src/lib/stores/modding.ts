@@ -60,7 +60,7 @@ function modResource<T>(initial: T, load: () => Promise<T>, isEmpty?: (data: T) 
     if (status === "ready" || status === "empty") reported = null;
     if (error === null || error === reported) return;
     reported = error;
-    showToast(error, tone, { persistent: true, onRetry: () => {
+    showToast(error, tone, { onRetry: () => {
       if (get(resource).error !== error) return;
       reported = null;
       void resource.reload();

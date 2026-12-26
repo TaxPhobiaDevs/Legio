@@ -47,7 +47,7 @@
       minutesDraft = null;
       editorOpen = false;
       showToast(t("Tempo di gioco aggiornato.", $language), "success");
-    } catch (cause) { showToast(toMessage(cause), "error", { persistent: true }); }
+    } catch (cause) { showToast(toMessage(cause), "error"); }
     finally { pending = false; }
   }
 </script>

@@ -51,7 +51,7 @@
       const { id, steamAppId, automaticName } = savedGame();
       await saveGame({ id, steamAppId, automaticName, nameOverride: override });
     },
-    onError: (error) => showToast(toMessage(error), "error", { persistent: true }),
+    onError: (error) => showToast(toMessage(error), "error"),
   });
   autosave.setBaseline(untrack(() => name?.trim() ?? null));
 
@@ -63,7 +63,7 @@
       autosave.clearBaseline();
       onRemoved(game);
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     } finally {
       pending = false;
     }
@@ -76,7 +76,7 @@
       autosave.clearBaseline();
       onRemoved(game);
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     } finally {
       pending = false;
     }
@@ -99,7 +99,7 @@
       });
       return true;
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
       return false;
     } finally {
       identityPending = false;

@@ -2,8 +2,7 @@
   import { onMount } from "svelte";
   import { get } from "svelte/store";
   import { notifications } from "../../stores/notifications";
-  import { toast, dismissToast } from "../../stores/toast";
-  import { fly } from "svelte/transition";
+  import { toast, dismissToast, pauseToasts, resumeToasts } from "../../stores/toast";
   import { popoverDuration } from "../../utils/motion";
   import { t, language } from "../../i18n";
   import Button from "./Button.svelte";
@@ -11,6 +10,8 @@
   import IconButton from "./IconButton.svelte";
   import Disclosure from "./Disclosure.svelte";
   import CopyButton from "./CopyButton.svelte";
+  import ToastIcon from "./ToastIcon.svelte";
+  import { enterToast, glideToast, leaveToast } from "./toast-motion";
   import { failureReport, technicalDetail } from "../../utils/error-message";
   import { noticeTones as tones } from "./notice-tones";
 
@@ -21,6 +22,26 @@
 
   let dialogs: HTMLDialogElement[] = [];
   let active = $state(false);
+
+  // A removed toast fires no leave event, so the pause follows the ids still shown.
+  let hoveredId = $state<number | null>(null);
+  let focusedId = $state<number | null>(null);
+  const held = $derived($toast.some(({ id }) => id === hoveredId || id === focusedId));
+
+  $effect(() => {
+    if (!held) return;
+    pauseToasts();
+    return resumeToasts;
+  });
+
+  function toastIdAt(target: EventTarget | null): number | null {
+    const item = target instanceof Element ? target.closest<HTMLElement>("[data-toast-id]") : null;
+    return item && notice?.contains(item) ? Number(item.dataset.toastId) : null;
+  }
+
+  function trackFocus({ target }: FocusEvent): void {
+    focusedId = target instanceof Element && target.matches(":focus-visible") ? toastIdAt(target) : null;
+  }
 
   function supportsPopover(element: HTMLElement): boolean {
     return typeof element.showPopover === "function" && globalThis.CSS?.supports("selector(:popover-open)") === true;
@@ -33,6 +54,9 @@
     if (target && notice.parentNode !== target) {
       if (supportsPopover(notice) && notice.matches(":popover-open")) notice.hidePopover();
       target.insertBefore(notice, target === home && sibling?.parentNode === home ? sibling : null);
+      // Moving the node drops hover and focus without their events.
+      hoveredId = null;
+      focusedId = null;
     }
   }
 
@@ -100,34 +124,47 @@
   });
 </script>
 
+<svelte:document
+  onpointerover={({ target }) => { hoveredId = toastIdAt(target); }}
+  onpointerout={({ relatedTarget }) => { if (relatedTarget === null) hoveredId = null; }}
+  onpointerdown={() => { focusedId = null; }}
+  onfocusin={trackFocus}
+  onfocusout={() => { focusedId = null; }}
+/>
+
+<!-- Newest first in the markup: the reversed column shows it at the bottom and starts scrolled to it. -->
 <div
   bind:this={notice}
   popover="manual"
   data-active={active}
-  class="legio-toast flex flex-col gap-3 border-0 bg-transparent p-0"
+  class="legio-toast flex flex-col-reverse items-end gap-3 border-0 bg-transparent p-5"
   aria-live="polite"
 >
-  {#each $toast as notification (notification.id)}
+  {#each [...$toast].reverse() as notification (notification.id)}
     {@const tone = tones[notification.tone]}
     {@const technical = technicalDetail(notification.message, notification.detail)}
-    <div
-      transition:fly={{ y: 16, duration: popoverDuration }}
-      role={notification.tone === "error" ? "alert" : "status"}
-      class="legio-popover pointer-events-auto shrink-0 flex flex-wrap items-start gap-3 rounded-card p-inset-compact text-sm text-legio-fg shadow-xl shadow-black/30 inset-ring light:shadow-zinc-900/15 {tone.line}"
-    >
-      <span class="mt-0.5 shrink-0 {tone.text}"><Icon name={tone.icon} /></span>
-      <div class="min-w-40 flex-1 select-text [overflow-wrap:anywhere]" data-selectable>
-        <p>{notification.message}</p>
-        {#if technical !== null}
-          <Disclosure label={t("Dettagli tecnici", $language)}>
-            <pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-xs text-legio-fg-muted">{technical}</pre>
-          </Disclosure>
-        {/if}
-      </div>
-      <div class="ms-auto flex min-w-0 flex-wrap items-start justify-end gap-2">
-        {#if technical !== null || notification.tone === "error"}<CopyButton text={failureReport(notification.message, notification.detail)} size="inline-sm" label={t("Copia l'errore", $language)} />{/if}
-        {#if notification.onRetry && $notifications.some((entry) => entry.id === notification.entryId && entry.retry !== null)}<Button label={notification.retryLabel ?? t("Riprova", $language)} variant="link" class="min-w-0 whitespace-normal [overflow-wrap:anywhere]" onClick={notification.onRetry} />{/if}
-        <IconButton size="inline-sm" variant="plain" label={t("Chiudi notifica", $language)} onClick={() => dismissToast(notification.id)}><Icon name="close" /></IconButton>
+    <div animate:glideToast class="max-w-full shrink-0">
+      <div
+        in:enterToast
+        out:leaveToast
+        data-toast-id={notification.id}
+        role={notification.tone === "error" ? "alert" : "status"}
+        class="legio-popover pointer-events-auto flex flex-wrap items-start gap-3 rounded-card p-inset-compact text-sm text-legio-fg shadow-xl shadow-black/30 inset-ring light:shadow-zinc-900/15 {tone.line}"
+      >
+        <span class="shrink-0 {tone.text}"><ToastIcon tone={notification.tone} running={notification.running} /></span>
+        <div class="min-w-40 flex-1 select-text [overflow-wrap:anywhere]" data-selectable>
+          <p>{notification.message}</p>
+          {#if technical !== null}
+            <Disclosure label={t("Dettagli tecnici", $language)}>
+              <pre class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-xs text-legio-fg-muted">{technical}</pre>
+            </Disclosure>
+          {/if}
+        </div>
+        <div class="ms-auto flex min-w-0 flex-wrap items-start justify-end gap-2">
+          {#if technical !== null || notification.tone === "error"}<CopyButton text={failureReport(notification.message, notification.detail)} size="inline-sm" label={t("Copia l'errore", $language)} />{/if}
+          {#if notification.onRetry && $notifications.some((entry) => entry.id === notification.entryId && entry.retry !== null)}<Button label={notification.retryLabel ?? t("Riprova", $language)} variant="link" class="min-w-0 whitespace-normal [overflow-wrap:anywhere]" onClick={notification.onRetry} />{/if}
+          <IconButton size="inline-sm" variant="plain" label={t("Chiudi notifica", $language)} onClick={() => dismissToast(notification.id)}><Icon name="close" /></IconButton>
+        </div>
       </div>
     </div>
   {/each}

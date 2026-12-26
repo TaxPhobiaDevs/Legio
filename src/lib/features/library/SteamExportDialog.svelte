@@ -43,7 +43,7 @@
     const error = account?.error ?? null;
     if (error !== reportedAccountError) {
       reportedAccountError = error;
-      if (error !== null) showToast(error, "error", { persistent: true });
+      if (error !== null) showToast(error, "error");
     }
   });
   const ready = $derived(account !== null && account.error === null && selected.length > 0 && !steamRunning && !working);
@@ -58,14 +58,14 @@
       accounts = loaded;
       if (loaded.steamRunning && !reportedSteamRunning) {
         showToast(t("Chiudi Steam prima di continuare: lo riscriverebbe all'uscita annullando la modifica.", $language), "warning", {
-          persistent: true, onRetry: () => { reportedSteamRunning = false; void loadAccounts(); }, retryLabel: t("Ricontrolla", $language),
+          onRetry: () => { reportedSteamRunning = false; void loadAccounts(); }, retryLabel: t("Ricontrolla", $language),
         });
       }
       reportedSteamRunning = loaded.steamRunning;
       if (!loaded.accounts.some((item) => item.steamId === steamId)) steamId = (loaded.accounts.find((item) => item.error === null) ?? loaded.accounts[0])?.steamId ?? "";
     } catch (error) {
       loadError = toMessage(error);
-      showToast(loadError, "error", { persistent: true, onRetry: () => void loadAccounts() });
+      showToast(loadError, "error", { onRetry: () => void loadAccounts() });
     }
   }
 
@@ -85,7 +85,7 @@
       } catch (error) {
         if (request !== previewRequest) return;
         preview = null;
-        showToast(toMessage(error), "error", { persistent: true });
+        showToast(toMessage(error), "error");
       }
     }, 200);
     return () => { clearTimeout(timer); previewRequest++; };
@@ -96,7 +96,7 @@
     try {
       await action();
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     } finally {
       working = false;
       await loadAccounts();
@@ -107,7 +107,7 @@
   const exportGames = () => run(async () => {
     const result = await exportSteamShortcuts(steamId, selected);
     showToast(t("Aggiunti {0}, aggiornati {1}. Riavvia Steam per vedere i giochi.", $language, [result.added, result.updated]), "success");
-    for (const warning of result.warnings) showToast(warning, "warning", { persistent: true });
+    for (const warning of result.warnings) showToast(warning, "warning");
   });
 
   async function removeAll(): Promise<void> {

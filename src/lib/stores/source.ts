@@ -32,7 +32,7 @@ let previousWarning: string | null = null;
 const previousSourceWarnings = new Map<string, string>();
 
 function notifySourceWarnings(snapshot: SourceSnapshot): void {
-  if (snapshot.warning && snapshot.warning !== previousWarning) showToast(snapshot.warning, "warning", { persistent: true });
+  if (snapshot.warning && snapshot.warning !== previousWarning) showToast(snapshot.warning, "warning");
   previousWarning = snapshot.warning;
   const installedIds = new Set(snapshot.sources.map((installed) => installed.id));
   for (const id of previousSourceWarnings.keys()) {

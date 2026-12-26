@@ -139,7 +139,7 @@
             result.linkingError === null ? null : t("Gioco aggiunto. Collegamento Steam non riuscito: {0}", $language, [result.linkingError]),
             result.shortcutWarning === null ? null : t("Gioco aggiunto. Avviso sull'icona: {0}", $language, [result.shortcutWarning]),
           ].filter((message) => message !== null).join(" ");
-          showToast(warning, "warning", { persistent: true });
+          showToast(warning, "warning");
         }
       } else if (parsedAppId !== null) {
         await addGame({ name, steamAppId: parsedAppId });

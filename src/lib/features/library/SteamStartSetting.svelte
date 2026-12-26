@@ -17,7 +17,7 @@
   onMount(() => {
     void getGameStartSteam(game.id)
       .then((value) => { enabled = value; })
-      .catch((cause) => { showToast(toMessage(cause), "error", { persistent: true }); })
+      .catch((cause) => { showToast(toMessage(cause), "error"); })
       .finally(() => { loading = false; });
   });
 
@@ -29,7 +29,7 @@
       await setGameStartSteam(game.id, value);
     } catch (cause) {
       enabled = previous;
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       pending = false;
     }

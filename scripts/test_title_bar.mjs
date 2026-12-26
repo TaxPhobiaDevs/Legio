@@ -89,9 +89,9 @@ test("a retry runs once and stops once it no longer applies", async () => {
 test("toasts are recorded once and share their retry with the history", async () => {
   const { notifications: history, toast } = await notificationStores();
   let runs = 0;
-  toast.showToast("Saved", "success", { persistent: true });
-  toast.showToast("Saved", "success", { persistent: true });
-  toast.showToast("Offline", "error", { onRetry: () => runs++, persistent: true });
+  toast.showToast("Saved", "success");
+  toast.showToast("Saved", "success");
+  toast.showToast("Offline", "error", { onRetry: () => runs++ });
   assert.deepEqual(get(history.notifications).map(entry => [entry.message, entry.tone]), [["Offline", "error"], ["Saved", "success"]]);
   get(toast.toast).at(-1).onRetry();
   assert.equal(runs, 1);
@@ -242,8 +242,8 @@ test("list views filter from the title bar while other views search everywhere i
 test("the bell counts unread notices and opens an accessible history panel", async () => {
   const { toast, history, target, destroy } = await titleBar();
   try {
-    toast.showToast("Saved", "success", { persistent: true });
-    toast.showToast("Disk full", "error", { persistent: true });
+    toast.showToast("Saved", "success");
+    toast.showToast("Disk full", "error");
     await settle();
     const bell = () => target.querySelector('[aria-haspopup="dialog"][aria-controls]');
     assert.equal(bell().getAttribute("aria-label"), "Notifiche, 2 non lette, di cui 1 errori o avvisi");

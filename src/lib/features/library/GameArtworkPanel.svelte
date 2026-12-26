@@ -67,7 +67,7 @@
       bannerUrl = bannerResult;
     } catch (cause) {
       if (!destroyed && id === artworkGameId && request === requestId) {
-        retryId = showToast(toMessage(cause), "error", { persistent: true, onRetry: () => void load(id) });
+        retryId = showToast(toMessage(cause), "error", { onRetry: () => void load(id) });
       }
     } finally {
       if (!destroyed && request === requestId) loading = false;
@@ -83,7 +83,7 @@
         else await setGameBanner(game.id, path);
       });
     } catch (cause) {
-      if (!destroyed) showToast(toMessage(cause), "error", { persistent: true });
+      if (!destroyed) showToast(toMessage(cause), "error");
     }
   }
 
@@ -118,7 +118,7 @@
       await action();
       if (!destroyed) showToast(success, "success");
     } catch (cause) {
-      if (!destroyed) showToast(toMessage(cause), "error", { persistent: true });
+      if (!destroyed) showToast(toMessage(cause), "error");
     } finally {
       if (!destroyed) pending = false;
     }

@@ -70,7 +70,7 @@
 
   function imageFailed(event: Event & { currentTarget: Element }): void {
     if (url === null || event.currentTarget.getAttribute("src") !== url) return;
-    showToast(t("Impossibile visualizzare lo sfondo salvato."), "error", { persistent: true });
+    showToast(t("Impossibile visualizzare lo sfondo salvato."), "error");
     currentLease?.retire();
     currentLease = null;
     url = null;

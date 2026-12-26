@@ -20,13 +20,13 @@
     capture: () => argumentsText,
     invalid: (value) => readParseError(() => parseLaunchArguments(value)),
     persist: async (value) => { await saveSteamLaunchConfig(game.id, { arguments: parseLaunchArguments(value) }); },
-    onError: (cause) => showToast(toMessage(cause), "error", { persistent: true }),
+    onError: (cause) => showToast(toMessage(cause), "error"),
   });
 
   onMount(() => {
     void getSteamLaunchConfig(game.id)
       .then((config) => { argumentsText = formatLaunchArguments(config.arguments); autosave.setBaseline(argumentsText); })
-      .catch((cause) => { showToast(toMessage(cause), "error", { persistent: true }); })
+      .catch((cause) => { showToast(toMessage(cause), "error"); })
       .finally(() => (loading = false));
   });
 </script>

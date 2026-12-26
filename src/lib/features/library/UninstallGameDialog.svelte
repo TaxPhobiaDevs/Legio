@@ -22,7 +22,7 @@
     let cancelled = false;
     void getGameUninstallTarget(game.id).then(
       value => { if (!cancelled) directory = value; },
-      cause => { if (!cancelled) showToast(toMessage(cause), "error", { persistent: true }); },
+      cause => { if (!cancelled) showToast(toMessage(cause), "error"); },
     ).finally(() => { if (!cancelled) checking = false; });
     return () => { cancelled = true; };
   });
@@ -35,7 +35,7 @@
       for (const warning of result?.warnings ?? []) showToast(warning, "warning");
       onRemoved(game);
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       pending = false;
     }

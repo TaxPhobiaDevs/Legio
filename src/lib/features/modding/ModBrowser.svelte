@@ -90,7 +90,7 @@
     } catch (error) {
       if (current !== request) return;
       const detail = toMessage(error);
-      showToast(detail, "error", { persistent: true, onRetry: () => { if (current === request) void search(target, fresh); } });
+      showToast(detail, "error", { onRetry: () => { if (current === request) void search(target, fresh); } });
       status = fresh ? "error" : status;
     } finally {
       if (current === request) loadingPage = false;
@@ -130,7 +130,7 @@
     let cancelled = false;
     listModCategories(community).then(
       (value) => { if (!cancelled) categories = value; },
-      (error: unknown) => { if (!cancelled) showToast(toMessage(error), "error", { persistent: true }); },
+      (error: unknown) => { if (!cancelled) showToast(toMessage(error), "error"); },
     );
     return () => { cancelled = true; };
   });

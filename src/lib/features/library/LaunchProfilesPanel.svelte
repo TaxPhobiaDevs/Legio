@@ -68,7 +68,7 @@
         inheritedRunner = overrides.runnerPath ?? defaults.runnerPath ?? discovery.runners[0]?.path ?? "";
       })
       .catch((cause) => {
-        if (!disposed) showToast(toMessage(cause), "warning", { persistent: true });
+        if (!disposed) showToast(toMessage(cause), "warning");
       });
     return () => { disposed = true; };
   });
@@ -97,7 +97,7 @@
       else await saveLaunchProfile(editing, draft.name, overrides);
       editing = null;
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       saving = false;
     }
@@ -107,7 +107,7 @@
     try {
       await copyLaunchProfile(profile.id, copyName(profile.name, profiles));
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     }
   }
 
@@ -119,7 +119,7 @@
       if (editing === removeTarget.id) editing = null;
       removeTarget = null;
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
       removeTarget = null;
     } finally {
       removing = false;

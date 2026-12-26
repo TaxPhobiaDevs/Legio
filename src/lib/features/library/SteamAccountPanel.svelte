@@ -40,7 +40,7 @@
   const autosave = createDraftAutosave<string>({
     capture: () => selection,
     persist: async (value) => { await saveGameSteamAccount(game.id, value === noAccount ? null : value); },
-    onError: (error) => showToast(toMessage(error), "error", { persistent: true }),
+    onError: (error) => showToast(toMessage(error), "error"),
   });
   autosave.setBaseline(untrack(() => selection));
 
