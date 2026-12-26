@@ -8,7 +8,7 @@
   import Panel from "../../components/ui/Panel.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
-  import { databaseRecovery, loadDatabaseBackups, openDatabaseFolder, restoreSelectedBackup, selectDatabaseBackup, startWithNewDatabase } from "../../stores/database-recovery";
+  import { databaseRecovery, loadDatabaseBackups, openDatabaseFolder, restartRecoveredApp, restoreSelectedBackup, selectDatabaseBackup, startWithNewDatabase } from "../../stores/database-recovery";
   import { formatDateTime } from "../../utils/format";
 
   let { failure }: { failure: string } = $props();
@@ -22,6 +22,13 @@
 
   onMount(() => { announceDatabaseFailure(failure); void loadDatabaseBackups(); });
 </script>
+
+{#snippet restart()}
+  <div class="flex flex-wrap items-center gap-3">
+    <Button label={t("Riavvia Legio", $language)} onClick={() => void restartRecoveredApp()} />
+    <p class="text-sm text-legio-fg-muted">{t("Impossibile riavviare Legio.", $language)}</p>
+  </div>
+{/snippet}
 
 <main class="legio-content min-h-0 flex-1 overflow-auto rounded-card bg-black p-6 light:bg-zinc-50" aria-labelledby="database-recovery-title">
   <div class="mx-auto flex max-w-2xl flex-col gap-6">
@@ -47,15 +54,23 @@
         <p class="text-sm text-zinc-400 light:text-zinc-600">{t("Nessun backup disponibile.", $language)}</p>
       {:else}
         <SelectField id="database-backup" label={t("Backup", $language)} value={$databaseRecovery.selected} options={backupOptions} disabled={busy} onChange={selectDatabaseBackup} />
-        <div>
-          <Button label={$databaseRecovery.pending === "restore" ? t("Ripristino...", $language) : t("Ripristina backup", $language)} disabled={busy} onClick={() => void restoreSelectedBackup()} />
-        </div>
+        {#if $databaseRecovery.restartFailed && $databaseRecovery.pending === "restore"}
+          {@render restart()}
+        {:else}
+          <div>
+            <Button label={$databaseRecovery.pending === "restore" ? t("Ripristino...", $language) : t("Ripristina backup", $language)} disabled={busy} onClick={() => void restoreSelectedBackup()} />
+          </div>
+        {/if}
       {/if}
     </Panel>
     <Panel title={t("Ricomincia con un database nuovo", $language)} description={t("La libreria riparte vuota. Il database attuale viene conservato con un nuovo nome nella cartella dati.", $language)}>
-      <div>
-        <Button label={$databaseRecovery.pending === "reset" ? t("Riavvio...", $language) : t("Usa un database nuovo", $language)} variant="danger-soft" disabled={busy} onClick={() => (confirmingReset = true)} />
-      </div>
+      {#if $databaseRecovery.restartFailed && $databaseRecovery.pending === "reset"}
+        {@render restart()}
+      {:else}
+        <div>
+          <Button label={$databaseRecovery.pending === "reset" ? t("Riavvio...", $language) : t("Usa un database nuovo", $language)} variant="danger-soft" disabled={busy} onClick={() => (confirmingReset = true)} />
+        </div>
+      {/if}
     </Panel>
   </div>
 </main>

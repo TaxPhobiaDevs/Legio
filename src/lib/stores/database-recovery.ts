@@ -26,9 +26,11 @@ interface RecoveryState {
   backupsUnavailable: boolean;
   selected: string;
   pending: RecoveryAction | null;
+  // The replacement is done, so only the restart may run again.
+  restartFailed: boolean;
 }
 
-export const databaseRecovery = writable<RecoveryState>({ backups: [], backupsLoaded: false, backupsUnavailable: false, selected: "", pending: null });
+export const databaseRecovery = writable<RecoveryState>({ backups: [], backupsLoaded: false, backupsUnavailable: false, selected: "", pending: null, restartFailed: false });
 
 export async function loadDatabaseBackups(): Promise<void> {
   try {
@@ -60,10 +62,12 @@ async function replaceDatabase(action: RecoveryAction, replace: () => Promise<vo
   await restartRecoveredApp();
 }
 
-async function restartRecoveredApp(): Promise<void> {
+export async function restartRecoveredApp(): Promise<void> {
+  databaseRecovery.update((state) => ({ ...state, restartFailed: false }));
   try {
     await restartApp();
   } catch (error) {
+    databaseRecovery.update((state) => ({ ...state, restartFailed: true }));
     showToast(t("Impossibile riavviare Legio."), "error", { detail: toMessage(error), onRetry: () => void restartRecoveredApp() });
   }
 }
