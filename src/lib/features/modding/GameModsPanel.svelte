@@ -4,6 +4,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Callout from "../../components/ui/Callout.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
   import { launchStateByGame } from "../../stores/launch";
@@ -122,6 +123,7 @@
           {t("Mod disponibili su Thunderstore per {0}. Apri il gestore per creare il primo profilo.", $language, [game.displayName ?? game.name])}
         </p>
       {/if}
+      <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)} />
       {#if loaderMissing && profile !== null}
         {@const target = profile}
         <div><Button size="sm" variant="secondary" label={t("Installa BepInEx", $language)} disabled={running || busy || pending} onClick={() => void installBepInEx(target.id)} /></div>

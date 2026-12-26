@@ -1589,5 +1589,9 @@
   "Riavvia Legio": "Restart Legio",
   "Impossibile cercare le mod.": "Could not search for mods.",
   "Impossibile caricare i profili mod.": "Could not load the mod profiles.",
-  "Impossibile caricare le mod del profilo.": "Could not load the profile's mods."
+  "Impossibile caricare le mod del profilo.": "Could not load the profile's mods.",
+  "Impossibile controllare gli aggiornamenti delle mod.": "Could not check for mod updates.",
+  "Impossibile leggere lo stato di avvio delle mod.": "Could not read the mod launch status.",
+  "Impossibile leggere i file di configurazione.": "Could not read the config files.",
+  "Impossibile aprire il file di configurazione.": "Could not open the config file."
 }

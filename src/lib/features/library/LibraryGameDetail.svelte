@@ -8,6 +8,7 @@
     abortGameLaunch,
     cancelPendingGameId,
     launchStateByGame,
+    launchStates,
     pendingGameId,
     playGame,
     stopGameProcess,
@@ -18,6 +19,7 @@
   import Button from "../../components/ui/Button.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
   import Icon from "../../components/ui/Icon.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import GameDetailShell from "./GameDetailShell.svelte";
   import GameSettingsDialog from "./GameSettingsDialog.svelte";
   import GameLaunchControls from "./GameLaunchControls.svelte";
@@ -140,6 +142,11 @@
     {customIconUrl}
     thunderstoreCommunity={moddable?.ecosystemGameId ?? moddable?.steamMatchId ?? null}
   >
+    {#snippet notices()}
+      <ResourceRetry resource={launchStates} message={t("Impossibile leggere lo stato dei giochi.", $language)} overlay />
+      <ResourceRetry resource={libraryOrganization} message={t("Impossibile caricare le raccolte della libreria.", $language)} overlay />
+    {/snippet}
+
     {#snippet actions()}
       <GameLaunchControls
         {game}

@@ -6,6 +6,7 @@
   import EmptyState from "../../components/ui/EmptyState.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import SegmentedControl from "../../components/ui/SegmentedControl.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
@@ -169,6 +170,8 @@
   <div class="flex h-full flex-col gap-4 overflow-y-auto">
     {#if $moddableGames.status === "loading" || $moddableGames.status === "idle"}
       <StateBlock status="loading" loadingMessage={t("Caricamento...", $language)} />
+    {:else if $moddableGames.status === "error"}
+      <StateBlock status="error" errorMessage={t("Impossibile caricare i giochi con supporto alle mod.", $language)} onRetry={() => void moddableGames.reload()} />
     {:else}
       <EmptyState icon="mods" title={t("Il gioco non è più disponibile.", $language)} />
     {/if}
@@ -229,6 +232,7 @@
           {@const target = profile}
           <Button size="sm" variant="secondary" label={t("Installa BepInEx", $language)} disabled={running || installing} onClick={() => void controller.installBepInEx(target.id)} />
         {/if}
+        <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)} />
         <div class="ms-auto flex min-w-0 items-center gap-3 ps-2 text-sm text-legio-fg-muted">
           {#if profile !== null && controller.profileSize !== null}
             <span class="inline-flex shrink-0 items-center gap-1.5 tabular-nums" title={t("Spazio occupato dal profilo", $language)}>
@@ -246,8 +250,8 @@
       </div>
 
       {#if profile === null}
-        <StateBlock status={$profiles.status} loadingMessage={t("Caricamento dei profili...", $language)} />
-        {#if $profiles.status !== "loading" && $profiles.status !== "idle"}
+        <StateBlock status={$profiles.status} loadingMessage={t("Caricamento dei profili...", $language)} errorMessage={t("Impossibile caricare i profili mod.", $language)} onRetry={() => void profiles.reload()} />
+        {#if $profiles.status === "ready" || $profiles.status === "empty"}
           <EmptyState
             icon="mods"
             title={t("Nessun profilo", $language)}

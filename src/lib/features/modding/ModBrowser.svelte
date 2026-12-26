@@ -7,6 +7,7 @@
   import Pagination from "../../components/ui/Pagination.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
@@ -198,7 +199,10 @@
       {#if items.length > 0 && status === "error"}
         <Callout tone="danger" variant="inline" message={t("Impossibile cercare le mod.", $language)} detail={searchError} onRetry={() => void search(1, true)} />
       {:else if items.length > 0}
-        <p>{t("{0} risultati", $language, [total])}</p>
+        <div class="flex items-center gap-4">
+          <p class="shrink-0">{t("{0} risultati", $language, [total])}</p>
+          <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="ms-auto text-xs" />
+        </div>
       {/if}
     </div>
   </div>

@@ -9,6 +9,7 @@
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import Spinner from "../../components/ui/Spinner.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
@@ -227,6 +228,8 @@
       loadingMessage={t("Caricamento delle mod...", $language)}
       skeletonRows={3}
       skeletonClass="h-18"
+      errorMessage={t("Impossibile caricare le mod del profilo.", $language)}
+      onRetry={() => void mods.reload()}
     />
 
     {#if $mods.status === "empty"}
@@ -276,6 +279,7 @@
           {#if $updates.data.length > 0}
             <Toggle label={t("Solo con aggiornamenti", $language)} bind:checked={filters.onlyUpdates} />
           {/if}
+          <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="min-h-control-md" />
         </div>
         {#if visible.length === 0}
           <EmptyState icon="search" title={t("Nessuna mod corrisponde ai filtri", $language)}>

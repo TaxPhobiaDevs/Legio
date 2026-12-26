@@ -39,6 +39,8 @@
     loadingMessage={t("Caricamento dei giochi...", $language)}
     skeletonRows={2}
     skeletonClass="h-36"
+    errorMessage={t("Impossibile caricare i giochi con supporto alle mod.", $language)}
+    onRetry={() => void moddableGames.reload()}
   />
 
   {#if $moddableGames.status === "empty"}
