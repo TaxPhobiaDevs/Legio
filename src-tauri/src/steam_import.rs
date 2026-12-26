@@ -294,6 +294,58 @@ mod tests {
     }
 
     #[test]
+    fn launch_follows_a_moved_game() {
+        let fixture = Fixture::new();
+        fixture.install(400, "Portal", "Portal");
+        let database = Database::open(&fixture.0).unwrap();
+        import_scan(&database, fixture.scan()).unwrap();
+        let game = database.games().unwrap().remove(0);
+
+        let root = fixture.0.join("steam");
+        let library = fixture.0.join("other");
+        fs::create_dir(&library).unwrap();
+        fs::rename(root.join("steamapps"), library.join("steamapps")).unwrap();
+        fixture.install(570, "Unrelated", "Unrelated");
+        fs::write(
+            root.join("steamapps/libraryfolders.vdf"),
+            format!(
+                r#""libraryfolders" {{ "1" {{ "path" "{}" }} }}"#,
+                library.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+
+        let resolved =
+            steam_local::resolve_steam_installation_in(&database, &game, [root.clone()]).unwrap();
+        let moved = dunce::canonicalize(library.join("steamapps/common/Portal")).unwrap();
+        assert_eq!(resolved.root, dunce::canonicalize(root).unwrap());
+        assert_eq!(Some(resolved.install_path.as_str()), moved.to_str());
+        let mut expected = game;
+        expected.steam_install_path = Some(resolved.install_path);
+        assert_eq!(database.games().unwrap(), [expected]);
+    }
+
+    #[test]
+    fn launch_reports_an_uninstalled_game() {
+        let fixture = Fixture::new();
+        fixture.install(400, "Portal", "Portal");
+        let database = Database::open(&fixture.0).unwrap();
+        import_scan(&database, fixture.scan()).unwrap();
+        let game = database.games().unwrap().remove(0);
+        let root = fixture.0.join("steam");
+        fs::remove_dir(root.join("steamapps/common/Portal")).unwrap();
+
+        let result = steam_local::resolve_steam_installation_in(&database, &game, [root]);
+        assert_eq!(
+            result.err().as_deref(),
+            Some(
+                "This game is no longer installed in Steam. Install it again or rescan Steam games."
+            )
+        );
+        assert_eq!(database.games().unwrap(), [game]);
+    }
+
+    #[test]
     fn imports_persistently_and_refreshes_without_replacing_ids_or_overrides() {
         let fixture = Fixture::new();
         fixture.install(400, "Portal", "Portal");

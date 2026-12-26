@@ -37,9 +37,20 @@ pub(crate) struct LaunchInspection {
     pub target_account_name: Option<String>,
 }
 
+fn resolve_launch<R: Runtime>(
+    app: &AppHandle<R>,
+    game_id: &str,
+) -> Result<(Game, steam_local::SteamInstallation), String> {
+    let state = app.state::<DatabaseState>();
+    let database = state.database()?;
+    let game = database.game(game_id)?;
+    let installation = steam_local::resolve_steam_installation(database, &game)?;
+    Ok((game, installation))
+}
+
 pub(crate) fn inspect(app: &AppHandle, game_id: &str) -> Result<LaunchInspection, String> {
-    let game = app.state::<DatabaseState>().database()?.game(game_id)?;
-    inspect_game(&game)
+    let (game, installation) = resolve_launch(app, game_id)?;
+    inspect_game(&game, &installation.root)
 }
 
 /// Starts a Steam game with its final launch arguments, switching to the game's
@@ -55,9 +66,9 @@ pub(crate) fn launch<R: Runtime>(
         .lock()
         .map_err(|_| "Steam launch is unavailable after an earlier task failed".to_owned())?;
     steam_process::check_cancelled(cancel)?;
-    let game = app.state::<DatabaseState>().database()?.game(game_id)?;
-    let steam_app_id = launch_app_id(&game)?;
-    let steam_root = steam_local::find_steam_root_for_game(&game)?;
+    let (game, installation) = resolve_launch(app, game_id)?;
+    let steam_app_id = installation.app_id;
+    let steam_root = installation.root;
     let Some(target_id) = game.steam_account_id.as_deref() else {
         steam_process::ensure_running(&steam_root, SWITCH_TIMEOUT, cancel)?;
         steam_process::request_game_launch(&steam_root, steam_app_id, arguments, cancel)?;
@@ -108,7 +119,7 @@ pub(crate) fn launch<R: Runtime>(
     steam_process::request_game_launch(&steam_root, steam_app_id, arguments, cancel)
 }
 
-fn inspect_game(game: &Game) -> Result<LaunchInspection, String> {
+fn inspect_game(game: &Game, steam_root: &Path) -> Result<LaunchInspection, String> {
     let steam_running = steam_process::is_running()?;
     let Some(target_id) = game.steam_account_id.as_deref() else {
         return Ok(LaunchInspection {
@@ -120,7 +131,6 @@ fn inspect_game(game: &Game) -> Result<LaunchInspection, String> {
             target_account_name: None,
         });
     };
-    let steam_root = steam_local::find_steam_root_for_game(game)?;
     let loginusers = read_bounded_file(&steam_root.join("config/loginusers.vdf"))?;
     let users = steam_vdf::parse_loginusers(&loginusers)
         .map_err(|error| format!("Could not inspect saved Steam accounts: {error}"))?;
@@ -130,7 +140,7 @@ fn inspect_game(game: &Game) -> Result<LaunchInspection, String> {
         .ok_or_else(|| "The selected Steam account is no longer saved locally".to_owned())?;
     let target_account_name = target_account.persona_name.clone();
     let current_id = if steam_running {
-        steam_process::confirmed_active_account_id(&steam_root)?
+        steam_process::confirmed_active_account_id(steam_root)?
     } else {
         None
     };
@@ -145,7 +155,7 @@ fn inspect_game(game: &Game) -> Result<LaunchInspection, String> {
         Some(_) => LaunchStatus::Mismatch,
         None => LaunchStatus::Unknown,
     };
-    let steam_game_running = steam_running && steam_process::is_game_running(&steam_root)?;
+    let steam_game_running = steam_running && steam_process::is_game_running(steam_root)?;
     Ok(LaunchInspection {
         status,
         steam_running,
@@ -396,23 +406,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     crate::atomic_file::write_atomic(path, bytes)
         .map_err(|error| format!("Could not replace Steam configuration: {error}"))
-}
-
-fn launch_app_id(game: &Game) -> Result<u32, String> {
-    let app_id = game
-        .steam_app_id
-        .filter(|id| *id > 0)
-        .ok_or_else(|| "This game has no valid Steam App ID".to_owned())?;
-    let path = game
-        .steam_install_path
-        .as_deref()
-        .ok_or_else(|| "This game has no detected Steam installation".to_owned())?;
-    if !Path::new(path).is_dir() {
-        return Err(
-            "Steam installation directory is missing. Rescan Steam games and retry.".to_owned(),
-        );
-    }
-    Ok(app_id)
 }
 
 #[cfg(windows)]

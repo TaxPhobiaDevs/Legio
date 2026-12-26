@@ -120,6 +120,24 @@ impl Database {
         })
     }
 
+    pub(crate) fn save_moved_steam_game(&self, game: &Game, path: &str) -> Result<(), String> {
+        self.with_connection(|connection| {
+            // A concurrent scan may have updated this row or found another copy.
+            connection
+                .execute(
+                    "UPDATE games SET steam_install_path = ?4
+                     WHERE id = ?1 AND steam_app_id = ?2 AND steam_install_path = ?3
+                       AND executable_path IS NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM games WHERE steam_app_id = ?2 AND steam_install_path = ?4
+                       )",
+                    params![game.id, game.steam_app_id, game.steam_install_path, path],
+                )
+                .map_err(database_error)?;
+            Ok(())
+        })
+    }
+
     pub fn create_game(&self, input: CreateGameInput) -> Result<Game, String> {
         let name = required_name(input.name, "name")?;
         let game = Game {

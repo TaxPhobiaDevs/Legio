@@ -160,20 +160,18 @@ struct RunnerStart {
 }
 
 /// Reads the game's settings, applies the chosen launch profile and checks the
-/// result. It writes nothing outside the compatibility prefix directories.
+/// result. Steam launches also refresh the path of a moved installation.
 #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 pub(super) fn plan_launch<R: Runtime>(
     app: &AppHandle<R>,
     database: &Database,
-    game: &Game,
+    game: &mut Game,
     profile: Option<&LaunchOverrides>,
     confirm_account_switch: bool,
     runners: RunnerSource,
 ) -> Result<LaunchPlan, String> {
     match LaunchStrategy::for_game(game)? {
-        LaunchStrategy::Steam { app_id } => {
-            plan_steam(database, game, app_id, profile, confirm_account_switch)
-        }
+        LaunchStrategy::Steam { .. } => plan_steam(database, game, profile, confirm_account_switch),
         LaunchStrategy::Native => plan_native(database, game, profile),
         #[cfg(target_os = "linux")]
         LaunchStrategy::Runner => plan_runner(app, database, game, profile, runners),
@@ -182,18 +180,14 @@ pub(super) fn plan_launch<R: Runtime>(
 
 fn plan_steam(
     database: &Database,
-    game: &Game,
-    app_id: u32,
+    game: &mut Game,
     profile: Option<&LaunchOverrides>,
     confirm_account_switch: bool,
 ) -> Result<LaunchPlan, String> {
-    let steam_root = steam_local::find_steam_root_for_game(game)?;
-    let install_path = game
-        .steam_install_path
-        .as_deref()
-        .map(PathBuf::from)
-        .filter(|path| path.is_dir())
-        .ok_or_else(|| "This game has no available Steam installation".to_owned())?;
+    let installation = steam_local::resolve_steam_installation(database, game)?;
+    let app_id = installation.app_id;
+    let install_path = PathBuf::from(&installation.install_path);
+    game.steam_install_path = Some(installation.install_path);
     let mut config = database.steam_launch_config(&game.id)?;
     if let Some(profile) = profile {
         config = profile.resolve_steam(config);
@@ -210,7 +204,7 @@ fn plan_steam(
         start: PlannedStart::Steam {
             arguments: config.arguments,
             confirm_account_switch,
-            steam_log_path: steam_root.join("logs/console_log.txt"),
+            steam_log_path: installation.root.join("logs/console_log.txt"),
         },
     })
 }

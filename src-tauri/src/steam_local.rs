@@ -7,6 +7,7 @@ use std::{env, fmt, fs, io};
 
 use serde::Serialize;
 
+use crate::database::{Database, Game};
 use crate::steam_vdf::{LexError, Lexer, TokenKind};
 
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
@@ -830,14 +831,43 @@ const MISSING_STEAM_ROOTS: &str = "Program Files directories are unavailable";
 #[cfg(not(windows))]
 const MISSING_STEAM_ROOTS: &str = "home directory is unavailable";
 
-pub(crate) fn find_steam_root_for_game(game: &crate::database::Game) -> Result<PathBuf, String> {
-    let install_path = game
+pub(crate) struct SteamInstallation {
+    pub root: PathBuf,
+    pub app_id: u32,
+    pub install_path: String,
+}
+
+pub(crate) fn resolve_steam_installation(
+    database: &Database,
+    game: &Game,
+) -> Result<SteamInstallation, String> {
+    let roots = default_steam_roots().ok_or_else(|| MISSING_STEAM_ROOTS.to_owned())?;
+    resolve_steam_installation_in(database, game, roots)
+}
+
+pub(crate) fn resolve_steam_installation_in(
+    database: &Database,
+    game: &Game,
+    roots: impl IntoIterator<Item = PathBuf>,
+) -> Result<SteamInstallation, String> {
+    let app_id = game
+        .steam_app_id
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "This game has no valid Steam App ID".to_owned())?;
+    let stored = game
         .steam_install_path
         .as_deref()
         .ok_or_else(|| "This game has no detected Steam installation".to_owned())?;
-    let install_path = dunce::canonicalize(install_path)
-        .map_err(|error| format!("Could not inspect the game's Steam library: {error}"))?;
-    let roots = default_steam_roots().ok_or_else(|| MISSING_STEAM_ROOTS.to_owned())?;
+    let existing = match dunce::canonicalize(stored) {
+        Ok(path) if path.is_dir() => Some(path),
+        Ok(_) => return Err("This game's Steam install path is not a folder".to_owned()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect the game's Steam library: {error}"
+            ));
+        }
+    };
     for root in roots {
         let root = match dunce::canonicalize(root) {
             Ok(root) => root,
@@ -851,12 +881,39 @@ pub(crate) fn find_steam_root_for_game(game: &crate::database::Game) -> Result<P
         {
             libraries.extend(paths);
         }
-        if libraries.into_iter().any(|library| {
-            let common = library.join("steamapps/common");
-            dunce::canonicalize(common).is_ok_and(|common| install_path.starts_with(common))
-        }) {
-            return Ok(root);
+        for library in libraries {
+            let steamapps = library.join("steamapps");
+            let Ok(common) = dunce::canonicalize(steamapps.join("common")) else {
+                continue;
+            };
+            if let Some(path) = &existing {
+                if path.starts_with(&common) {
+                    return Ok(SteamInstallation {
+                        root,
+                        app_id,
+                        install_path: stored.to_owned(),
+                    });
+                }
+                continue;
+            }
+            let manifest = steamapps.join(format!("appmanifest_{app_id}.acf"));
+            if let Ok(installed) = read_installed_app(&manifest, &app_id.to_string(), Some(&common))
+            {
+                // Even if another row owns this path, launch with the selected row's settings.
+                database.save_moved_steam_game(game, &installed.install_path)?;
+                return Ok(SteamInstallation {
+                    root,
+                    app_id,
+                    install_path: installed.install_path,
+                });
+            }
         }
+    }
+    if existing.is_none() {
+        return Err(
+            "This game is no longer installed in Steam. Install it again or rescan Steam games."
+                .to_owned(),
+        );
     }
     Err("Could not match the game's install path to a Steam installation".to_owned())
 }
@@ -1063,6 +1120,69 @@ fn installed_app_types(
     types
 }
 
+fn read_installed_app(
+    manifest: &Path,
+    id: &str,
+    common: Option<&Path>,
+) -> Result<InstalledSteamGame, SteamDiagnostic> {
+    use SteamDiagnosticKind::*;
+
+    let filename_app_id = id.parse::<u32>().ok().filter(|id| *id > 0);
+    let bytes = read_metadata(manifest).map_err(|error| {
+        SteamDiagnostic::for_app(
+            AppManifestRead,
+            filename_app_id,
+            None,
+            Some(format!("{:?}", error.kind())),
+        )
+    })?;
+    let game = parse_app_manifest(&bytes).map_err(|error| {
+        SteamDiagnostic::for_app(
+            InvalidAppManifest,
+            filename_app_id,
+            None,
+            Some(error.to_string()),
+        )
+    })?;
+    if filename_app_id != Some(game.app_id) || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(SteamDiagnostic::for_app(
+            MismatchedAppId,
+            Some(game.app_id),
+            Some(game.name),
+            None,
+        ));
+    }
+    let installed = common.and_then(|common| {
+        dunce::canonicalize(common.join(&game.install_dir))
+            .ok()
+            .filter(|directory| {
+                directory.starts_with(common) && directory.as_path() != common && directory.is_dir()
+            })
+    });
+    let Some(installed) = installed else {
+        return Err(SteamDiagnostic::for_app(
+            UnavailableInstallDirectory,
+            Some(game.app_id),
+            Some(game.name),
+            None,
+        ));
+    };
+    let Some(install_path) = installed.to_str() else {
+        return Err(SteamDiagnostic::for_app(
+            InvalidInstallPath,
+            Some(game.app_id),
+            Some(game.name),
+            None,
+        ));
+    };
+    Ok(InstalledSteamGame {
+        app_id: game.app_id,
+        name: game.name,
+        install_dir: game.install_dir,
+        install_path: install_path.to_owned(),
+    })
+}
+
 pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> SteamScan {
     use SteamDiagnosticKind::*;
 
@@ -1157,74 +1277,14 @@ pub(crate) fn scan_installations(roots: impl IntoIterator<Item = PathBuf>) -> St
             else {
                 continue;
             };
-            let filename_app_id = id.parse::<u32>().ok().filter(|id| *id > 0);
-            let bytes = match read_metadata(&entry.path()) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    scan.diagnostics.push(SteamDiagnostic::for_app(
-                        AppManifestRead,
-                        filename_app_id,
-                        None,
-                        Some(format!("{:?}", error.kind())),
-                    ));
+            let installed = match read_installed_app(&entry.path(), id, common.as_deref()) {
+                Ok(installed) => installed,
+                Err(diagnostic) => {
+                    scan.diagnostics.push(diagnostic);
                     continue;
                 }
             };
-            let game = match parse_app_manifest(&bytes) {
-                Ok(game) => game,
-                Err(error) => {
-                    scan.diagnostics.push(SteamDiagnostic::for_app(
-                        InvalidAppManifest,
-                        filename_app_id,
-                        None,
-                        Some(error.to_string()),
-                    ));
-                    continue;
-                }
-            };
-            if id.parse::<u32>().ok() != Some(game.app_id)
-                || !id.bytes().all(|byte| byte.is_ascii_digit())
-            {
-                scan.diagnostics.push(SteamDiagnostic::for_app(
-                    MismatchedAppId,
-                    Some(game.app_id),
-                    Some(game.name),
-                    None,
-                ));
-                continue;
-            }
-            let installed = common.as_ref().and_then(|common| {
-                dunce::canonicalize(common.join(&game.install_dir))
-                    .ok()
-                    .filter(|directory| {
-                        directory.starts_with(common) && directory != common && directory.is_dir()
-                    })
-            });
-            let Some(installed) = installed else {
-                scan.diagnostics.push(SteamDiagnostic::for_app(
-                    UnavailableInstallDirectory,
-                    Some(game.app_id),
-                    Some(game.name),
-                    None,
-                ));
-                continue;
-            };
-            let Some(install_path) = installed.to_str() else {
-                scan.diagnostics.push(SteamDiagnostic::for_app(
-                    InvalidInstallPath,
-                    Some(game.app_id),
-                    Some(game.name),
-                    None,
-                ));
-                continue;
-            };
-            if seen_games.insert(game.app_id) {
-                let installed = InstalledSteamGame {
-                    app_id: game.app_id,
-                    name: game.name,
-                    install_dir: game.install_dir,
-                    install_path: install_path.to_owned(),
-                };
+            if seen_games.insert(installed.app_id) {
                 by_shard
                     .entry(appinfo_shard(installed.app_id))
                     .or_default()
