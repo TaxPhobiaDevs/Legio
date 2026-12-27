@@ -2458,7 +2458,7 @@ dependencies = [
  "webkit2gtk",
  "webp",
  "webview2-com",
- "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "winreg 0.56.0",
  "zip",

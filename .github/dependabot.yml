@@ -20,6 +20,9 @@ updates:
     groups:
       cargo:
         update-types: ["minor", "patch"]
+    ignore:
+      # Must match the version webview2-com uses. Update both together.
+      - dependency-name: "windows-core"
 
   - package-ecosystem: "github-actions"
     directories:
