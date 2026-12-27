@@ -55,7 +55,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY3MDhBQjRFMDQ4RDkyRjQKUldUMGtvMEVUcXNJOXk2d1lMblVlT1pHTU5uaWI5b0N1SkRBbzE1OCs0NTlGR1JZT2U2L1Jya1IK",
       "endpoints": [
-        "https://github.com/fraa2a/Legio/releases/latest/download/latest.json"
+        "https://github.com/TaxPhobiaDevs/Legio/releases/latest/download/latest.json"
       ]
     },
     "deep-link": {
