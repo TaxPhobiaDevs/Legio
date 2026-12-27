@@ -101,7 +101,7 @@
       <button type="button" class="absolute inset-0 z-0 cursor-zoom-in" aria-label={t("Ingrandisci copertina", $language)} onclick={() => (artworkOpen = true)}></button>
     {/if}
     <div class="pointer-events-none absolute inset-x-2 top-2 z-10 flex gap-2 *:pointer-events-auto">{@render notices?.()}</div>
-    <div class="pointer-events-none group relative z-10 flex items-end gap-4 p-4 pt-14">
+    <div class="pointer-events-none relative z-10 flex items-end gap-4 p-4 pt-14">
       <div class="pointer-events-auto flex min-w-0 max-w-full flex-col gap-2">
         <!-- Narrowing takes width from the logo, then the picker (the flex-1 child), then the play
              control, which ignores its own shrink-0. The picker keeps at least thumbnail and chevron. -->
@@ -109,14 +109,11 @@
           {@render actions()}
         </div>
       </div>
-      <!-- The update or reinstall segment (w-40) cannot shrink: beside the icon buttons the logo
-           goes below its usual minimum by what the row is short of. A name with no room left is
-           only read out; the title bar still shows it. -->
-      <h2 class="pointer-events-none flex min-h-12 min-w-(--floor) flex-1 basis-0 [overflow-wrap:anywhere] {artworkKey === null ? '' : 'h-30 has-[>span]:h-auto has-[>span]:min-h-30'} items-end justify-end text-2xl [--floor:8rem] has-[>span]:[--floor:12rem] group-has-[.w-40]:group-has-[div.flex-1~button]:min-w-[clamp(2rem,calc(100%-41rem),var(--floor))] @container max-2xl:text-lg font-semibold leading-tight text-white">
+      <h2 class="pointer-events-none flex min-h-12 min-w-20 flex-1 basis-0 [overflow-wrap:anywhere] {artworkKey === null ? '' : 'h-30'} items-end justify-end text-2xl min-[1100px]:min-w-42 min-[1200px]:min-w-48 font-semibold leading-tight text-white">
         {#if customIconUrl !== null}
-          <img src={customIconUrl} alt={t("Icona personalizzata di {0}", $language, [name])} class="size-full object-contain object-bottom-right rtl:object-bottom-left" />
+          <img src={customIconUrl} alt={t("Icona personalizzata di {0}", $language, [name])} class="size-full object-contain object-right max-[1440px]:object-bottom-right rtl:object-left max-[1440px]:rtl:object-bottom-left" />
         {:else if steamAppId !== null}
-          <SteamArtwork {steamAppId} asset="logo" caption={false} alt={t("Logo di {0}", $language, [name])} class="size-full object-contain object-bottom-right rtl:object-bottom-left">
+          <SteamArtwork {steamAppId} asset="logo" caption={false} alt={t("Logo di {0}", $language, [name])} class="size-full object-contain object-right max-[1440px]:object-bottom-right rtl:object-left max-[1440px]:rtl:object-bottom-left">
             {#snippet placeholder()}{@render nameText()}{/snippet}
           </SteamArtwork>
         {:else}
@@ -157,7 +154,7 @@
 {/if}
 
 {#snippet nameText()}
-  <span class="block max-w-full rounded-control bg-black/75 px-3 py-1.5 text-end text-white @max-[5rem]:sr-only">{name}</span>
+  <span class="max-w-full rounded-control bg-black/75 border-y-6 border-transparent px-3 text-end text-white line-clamp-7 max-[1100px]:line-clamp-4 max-[1100px]:text-sm">{name}</span>
 {/snippet}
 
 {#snippet backdrop(failed = false)}
