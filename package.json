@@ -12,6 +12,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json --compiler-warnings a11y_missing_attribute:error,a11y_positive_tabindex:error",
     "lint": "eslint .",
+    "test": "node --experimental-strip-types --conditions=browser --test --test-force-exit --test-reporter=spec \"scripts/test_*.mjs\"",
     "test:home": "node --experimental-strip-types --test scripts/test_home.mjs scripts/test_palette.mjs scripts/test_shortcuts.mjs scripts/test_recap.mjs scripts/test_disk_usage.mjs scripts/test_library_organize.mjs",
     "test:logging": "node --conditions=browser scripts/test_application_logging.mjs",
     "tauri": "tauri",
@@ -44,7 +45,7 @@
     "test:modding-links": "node --conditions=browser --test scripts/test_modding_links.mjs"
   },
   "dependencies": {
-    "@lucide/svelte": "1.94.0",
+    "@lucide/svelte": "1.95.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-process": "^2.4.0",
