@@ -7,8 +7,12 @@ use serde::{Deserialize, Serialize};
 use std::{sync::LazyLock, time::Duration};
 
 static FUCKING_FAST_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"https://fuckingfast\.co/dl/[^\s"'<>\\]+"#)
+    Regex::new(r#"https://fuckingfast\.(?:co|net)/dl/[^\s"'<>\\]+"#)
         .expect("constant fuckingfast link regex is valid")
+});
+static MEDIAFIRE_PRE_DOWNLOAD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"['"]((?:https?:)?(?://)?(?:www\.)?mediafire\.com/(?:file|view|download)/[^'"?]+\?dkey=[^'"]+)['"]"#)
+        .expect("constant mediafire pre-download regex is valid")
 });
 static MEDIAFIRE_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"https?://download[0-9]+\.mediafire\.com/[^\s"'<>\\]+"#)
@@ -18,6 +22,8 @@ static ROOTZ_PAGE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"pageToken[\\]*"\s*:\s*[\\]*"([^"\\]+)"#)
         .expect("constant rootz page token regex is valid")
 });
+
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +36,8 @@ pub(crate) enum Provider {
     Rootz,
     OneFichier,
     Buzzheavier,
+    FileKeeper,
+    ArchiveOrg,
     Torrent,
     Unsupported,
 }
@@ -161,27 +169,31 @@ pub(crate) fn classify(uri: &str) -> Result<Provider, String> {
         return Ok(Provider::Unsupported);
     }
     let host = url.host_str().ok_or("Missing download host")?;
-    Ok(
-        if host_is(host, "filekeeper.net") || host_is(host, "akirabox.com") {
-            Provider::Unsupported
-        } else if host_is(host, "gofile.io") && url.path().starts_with("/d/") {
-            Provider::Gofile
-        } else if host_is(host, "pixeldrain.com") && url.path().starts_with("/u/") {
-            Provider::PixelDrain
-        } else if matches!(host, "mediafire.com" | "www.mediafire.com") {
-            Provider::Mediafire
-        } else if host_is(host, "fuckingfast.co") && !url.path().starts_with("/dl/") {
-            Provider::FuckingFast
-        } else if host_is(host, "rootz.so") && url.path().starts_with("/d/") {
-            Provider::Rootz
-        } else if crate::one_fichier::file_id(&url).is_some() {
-            Provider::OneFichier
-        } else if crate::buzzheavier::file_id(&url).is_some() {
-            Provider::Buzzheavier
-        } else {
-            Provider::Direct
-        },
-    )
+    Ok(if host_is(host, "akirabox.com") {
+        Provider::Unsupported
+    } else if crate::filekeeper::is_filekeeper_url(&url) {
+        Provider::FileKeeper
+    } else if host_is(host, "gofile.io") && url.path().starts_with("/d/") {
+        Provider::Gofile
+    } else if host_is(host, "pixeldrain.com") && url.path().starts_with("/u/") {
+        Provider::PixelDrain
+    } else if matches!(host, "mediafire.com" | "www.mediafire.com") {
+        Provider::Mediafire
+    } else if (host_is(host, "fuckingfast.co") || host_is(host, "fuckingfast.net"))
+        && !url.path().starts_with("/dl/")
+    {
+        Provider::FuckingFast
+    } else if host_is(host, "rootz.so") && url.path().starts_with("/d/") {
+        Provider::Rootz
+    } else if parse_archive_org_uri(&url).is_some() {
+        Provider::ArchiveOrg
+    } else if crate::one_fichier::file_id(&url).is_some() {
+        Provider::OneFichier
+    } else if crate::buzzheavier::file_id(&url).is_some() {
+        Provider::Buzzheavier
+    } else {
+        Provider::Direct
+    })
 }
 
 pub(crate) async fn get(
@@ -262,11 +274,94 @@ async fn follow_redirects(
     Err("Download redirect limit reached".into())
 }
 
-fn reject_downgrade(from: &Url, to: &Url) -> Result<(), ResolveError> {
+pub(crate) fn reject_downgrade(from: &Url, to: &Url) -> Result<(), ResolveError> {
     if from.scheme() == "https" && to.scheme() != "https" {
         return Err("Download redirected to an insecure connection".into());
     }
     Ok(())
+}
+
+fn decode_percent_segment(segment: &str) -> String {
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(value) = u8::from_str_radix(&segment[index + 1..index + 3], 16) {
+                out.push(value);
+                index += 3;
+                continue;
+            }
+            return segment.to_owned();
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| segment.to_owned())
+}
+
+fn encode_uri_component(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+pub(crate) fn parse_archive_org_uri(url: &Url) -> Option<(String, String)> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let pathname = url.path();
+    if pathname.ends_with('/') {
+        return None;
+    }
+    let segments: Vec<&str> = pathname.split('/').filter(|s| !s.is_empty()).collect();
+    let identifier_index = if host == "archive.org" || host == "www.archive.org" {
+        if segments.first() != Some(&"download") {
+            return None;
+        }
+        1
+    } else if host.ends_with(".archive.org") {
+        segments.iter().position(|s| *s == "items")? + 1
+    } else {
+        return None;
+    };
+    let identifier = segments.get(identifier_index)?;
+    let id_bytes = identifier.as_bytes();
+    if !(2..=100).contains(&id_bytes.len())
+        || !id_bytes[0].is_ascii_alphanumeric()
+        || !id_bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return None;
+    }
+    let path = segments[identifier_index + 1..]
+        .iter()
+        .map(|segment| decode_percent_segment(segment))
+        .filter(|segment| segment != "." && segment != "..")
+        .collect::<Vec<_>>()
+        .join("/");
+    let (_, ext) = path.rsplit_once('.')?;
+    if !(1..=10).contains(&ext.len()) || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some(((*identifier).to_owned(), path))
 }
 
 pub(crate) async fn text(
@@ -290,6 +385,26 @@ pub(crate) async fn body_text(mut response: Response) -> Result<String, ResolveE
 }
 
 pub(crate) fn extract_link(provider: Provider, html: &str) -> Result<String, String> {
+    if provider == Provider::Mediafire
+        && let Some(found) = MEDIAFIRE_PRE_DOWNLOAD.captures(html).and_then(|c| c.get(1))
+    {
+        let link = found.as_str().replace("&amp;", "&");
+        let normalized = if link.starts_with("//") {
+            format!("https:{link}")
+        } else if link.starts_with("http://") || link.starts_with("https://") {
+            link
+        } else {
+            format!("https://{link}")
+        };
+        if let Ok(parsed) = Url::parse(&normalized)
+            && matches!(
+                parsed.host_str(),
+                Some("mediafire.com" | "www.mediafire.com")
+            )
+        {
+            return Ok(normalized);
+        }
+    }
     let pattern = match provider {
         Provider::FuckingFast => &*FUCKING_FAST_LINK,
         Provider::Mediafire => &*MEDIAFIRE_LINK,
@@ -379,7 +494,7 @@ pub(crate) fn client() -> Result<Client, String> {
     client_builder()
         .connect_timeout(Duration::from_secs(5))
         .read_timeout(Duration::from_secs(15))
-        .user_agent(concat!("Mozilla/5.0 Legio/", env!("CARGO_PKG_VERSION")))
+        .user_agent(BROWSER_USER_AGENT)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -393,6 +508,20 @@ pub(crate) async fn resolve(
     let mut headers = HeaderMap::new();
     let url = match provider {
         Provider::Direct => uri.to_owned(),
+        Provider::ArchiveOrg => {
+            let parsed = Url::parse(uri).map_err(|_| "Invalid Archive.org URL")?;
+            let (identifier, path) =
+                parse_archive_org_uri(&parsed).ok_or("Invalid Archive.org file URL")?;
+            let encoded = path
+                .split('/')
+                .map(encode_uri_component)
+                .collect::<Vec<_>>()
+                .join("/");
+            format!(
+                "https://archive.org/download/{}/{encoded}",
+                encode_uri_component(&identifier)
+            )
+        }
         Provider::PixelDrain => {
             let parsed = Url::parse(uri).map_err(|_| "Invalid PixelDrain URL")?;
             let id = parsed
@@ -400,12 +529,43 @@ pub(crate) async fn resolve(
                 .and_then(|mut parts| parts.nth(1))
                 .filter(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric()))
                 .ok_or("Invalid PixelDrain file ID")?;
+            let info_url = format!("https://pixeldrain.com/api/file/{id}/info");
+            match get(client, &info_url, HeaderMap::new(), PlainHttp::Refused).await {
+                Ok(response) => {
+                    let info: serde_json::Value = serde_json::from_str(&body_text(response).await?)
+                        .unwrap_or(serde_json::Value::Null);
+                    let availability = info
+                        .get("availability")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    if availability.is_some()
+                        || info.get("can_download").and_then(|v| v.as_bool()) == Some(false)
+                    {
+                        return Err("PixelDrain file is currently unavailable".into());
+                    }
+                }
+                Err(ResolveError::Http(StatusCode::NOT_FOUND)) => {
+                    return Err("The PixelDrain file was not found".into());
+                }
+                Err(error) => return Err(error),
+            }
             format!("https://pixeldrain.com/api/file/{id}?download")
         }
-        Provider::Mediafire | Provider::FuckingFast => extract_link(
-            provider,
-            &text(client, uri, HeaderMap::new(), plain_http).await?,
-        )?,
+        Provider::Mediafire | Provider::FuckingFast => {
+            let html = text(client, uri, HeaderMap::new(), plain_http).await?;
+            if provider == Provider::FuckingFast {
+                if html.contains("File Not Found Or Deleted") {
+                    return Err("The FuckingFast file was not found".into());
+                }
+                if html.to_ascii_lowercase().contains("rate limit") {
+                    return Err(ResolveError::RateLimited {
+                        message: "FuckingFast rate limit reached, try again later".into(),
+                        retry_after: None,
+                    });
+                }
+            }
+            extract_link(provider, &html)?
+        }
         Provider::Rootz => {
             let parsed = Url::parse(uri).map_err(|_| "Invalid Rootz URL")?;
             let id = parsed
@@ -430,22 +590,47 @@ pub(crate) async fn resolve(
                 "referer",
                 HeaderValue::from_str(uri).map_err(|_| "Invalid Rootz page URL")?,
             );
-            let json: serde_json::Value = serde_json::from_str(
-                &text(
-                    client,
-                    &format!("https://www.rootz.so/api/files/download-by-short?shortId={id}"),
-                    headers.clone(),
-                    PlainHttp::Refused,
-                )
-                .await?,
-            )
-            .map_err(|_| "Invalid Rootz API response")?;
+            let api_url = format!("https://www.rootz.so/api/files/download-by-short?shortId={id}");
+            let response = client
+                .get(&api_url)
+                .headers(headers.clone())
+                .send()
+                .await
+                .map_err(network_error)?;
+            let status = response.status();
+            let raw = body_text(response).await?;
+            let json: serde_json::Value =
+                serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+            if !status.is_success() {
+                if let Some(message) = json
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    return Err(message.into());
+                }
+                return Err(if status == StatusCode::NOT_FOUND {
+                    "The Rootz file was not found".into()
+                } else {
+                    ResolveError::Http(status)
+                });
+            }
             let data = json.get("data").ok_or("Rootz file is unavailable")?;
-            if json.get("success").and_then(|v| v.as_bool()) != Some(true)
-                || data.get("downloadAllowed").and_then(|v| v.as_bool()) == Some(false)
-                || data.get("passwordProtected").and_then(|v| v.as_bool()) == Some(true)
-            {
+            if json.get("success").and_then(|v| v.as_bool()) != Some(true) {
                 return Err("Rootz download is not available".into());
+            }
+            if let Some(state) = data
+                .get("status")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty() && *s != "active")
+            {
+                return Err(format!("Rootz file is {state}").into());
+            }
+            if data.get("downloadAllowed").and_then(|v| v.as_bool()) == Some(false) {
+                return Err("Rootz download is not allowed".into());
+            }
+            if data.get("passwordProtected").and_then(|v| v.as_bool()) == Some(true) {
+                return Err("Rootz file is password protected".into());
             }
             let file = data
                 .get("fileId")
@@ -462,6 +647,7 @@ pub(crate) async fn resolve(
         Provider::Gofile => return resolve_gofile(client, uri).await,
         Provider::OneFichier => return crate::one_fichier::resolve(client, uri).await,
         Provider::Buzzheavier => return crate::buzzheavier::resolve(client, uri).await,
+        Provider::FileKeeper => return crate::filekeeper::resolve(client, uri).await,
         Provider::Torrent => {
             return Err("Magnet links are handled directly by the torrent downloader".into());
         }
@@ -607,6 +793,30 @@ mod tests {
             Provider::Unsupported
         );
         assert_eq!(
+            classify("https://vik1ngfile.site/f/abc123").unwrap(),
+            Provider::Unsupported
+        );
+        assert_eq!(
+            classify("https://filekeeper.net/abc123/game.zip").unwrap(),
+            Provider::FileKeeper
+        );
+        assert_eq!(
+            classify("https://fuckingfast.net/abc123").unwrap(),
+            Provider::FuckingFast
+        );
+        assert_eq!(
+            classify("https://archive.org/download/my-item/game%201.zip").unwrap(),
+            Provider::ArchiveOrg
+        );
+        assert_eq!(
+            classify("https://ia801.us.archive.org/items/my-item/dir/game.zip").unwrap(),
+            Provider::ArchiveOrg
+        );
+        assert_eq!(
+            classify("https://archive.org/download/my-item/").unwrap(),
+            Provider::Direct
+        );
+        assert_eq!(
             classify("https://1fichier.com/?abc123").unwrap(),
             Provider::OneFichier
         );
@@ -645,6 +855,22 @@ mod tests {
             )
             .unwrap(),
             "https://fuckingfast.co/dl/test"
+        );
+        assert_eq!(
+            extract_link(
+                Provider::FuckingFast,
+                r#"window.open("https://fuckingfast.net/dl/test")"#
+            )
+            .unwrap(),
+            "https://fuckingfast.net/dl/test"
+        );
+        assert_eq!(
+            extract_link(
+                Provider::Mediafire,
+                r#"<a href="//www.mediafire.com/file/abc/game.zip?dkey=secret">Download</a>"#
+            )
+            .unwrap(),
+            "https://www.mediafire.com/file/abc/game.zip?dkey=secret"
         );
         assert_eq!(
             extract_link(

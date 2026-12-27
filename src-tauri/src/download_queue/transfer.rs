@@ -14,6 +14,7 @@ use tokio::sync::{Notify, watch};
 use super::files::{JobFiles, PartFiles};
 use crate::{
     archive_parts::PartScheme,
+    download_eta::EtaMeter,
     download_resolver::{PlainHttp, ResolveError, ResolvedDownload, ResolvedFile},
     download_selection::{Layout, MirrorPlan, PartLayout},
 };
@@ -173,27 +174,6 @@ impl BandwidthWindow {
             *self = Self::new(bytes, limit);
         }
         delay
-    }
-}
-
-/// Speed over the latest progress intervals, smoothed so the rate and the ETA do not jump.
-#[derive(Default)]
-struct RecentSpeed {
-    bytes_per_second: Option<f64>,
-}
-
-impl RecentSpeed {
-    /// Adds `bytes` received over `elapsed` and returns the smoothed rate.
-    fn update(&mut self, bytes: u64, elapsed: Duration) -> u64 {
-        let seconds = elapsed.as_secs_f64();
-        if seconds > 0.0 {
-            let rate = bytes as f64 / seconds;
-            self.bytes_per_second = Some(match self.bytes_per_second {
-                Some(previous) => previous + (rate - previous) * 0.3,
-                None => rate,
-            });
-        }
-        self.bytes_per_second.unwrap_or(0.0) as u64
     }
 }
 
@@ -668,8 +648,7 @@ async fn download_file<L, R: TransferRecorder>(
         })
         .await?;
     let mut persisted = Instant::now();
-    let mut persisted_offset = offset;
-    let mut recent = RecentSpeed::default();
+    let mut meter = EtaMeter::default();
     let mut limiter = BandwidthWindow::new(offset, context.bandwidth.limit.load(Ordering::Relaxed));
     while let Some(chunk) = interruptible_response(stopped, response.chunk()).await? {
         if *stopped.borrow() {
@@ -713,23 +692,18 @@ async fn download_file<L, R: TransferRecorder>(
         }
         let interval = persisted.elapsed();
         if interval >= Duration::from_millis(500) {
-            let speed = recent.update(offset.saturating_sub(persisted_offset), interval);
-            let eta = (speed > 0).then(|| {
-                job.size
-                    .saturating_sub(before.saturating_add(offset))
-                    .div_ceil(speed)
-            });
+            let total_bytes = before.saturating_add(offset);
+            let (speed, eta) = meter.update(total_bytes, job.size);
             context
                 .recorder
                 .save_progress(Progress {
-                    bytes: before.saturating_add(offset),
+                    bytes: total_bytes,
                     speed,
                     remaining_seconds: eta,
                     etag: etag.as_deref(),
                 })
                 .await?;
             persisted = Instant::now();
-            persisted_offset = offset;
         }
     }
     if offset != size {
