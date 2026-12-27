@@ -1,13 +1,13 @@
 use std::{
     num::NonZeroU32,
     path::{Path, PathBuf},
-    sync::atomic::Ordering,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, LimitsConfig, Session,
-    SessionOptions,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, Session, SessionOptions,
+    limits::LimitsConfig,
 };
 use tokio::sync::watch;
 
@@ -74,7 +74,7 @@ fn select_single_archive(files: &[(PathBuf, u64)]) -> Result<(usize, PathBuf, u6
 }
 
 async fn resolve_metadata(
-    session: &Session,
+    session: &Arc<Session>,
     uri: &str,
 ) -> Result<(usize, PathBuf, u64), ResolveError> {
     let added = tokio::time::timeout(
@@ -95,17 +95,11 @@ async fn resolve_metadata(
             "Magnet metadata lookup did not return a file list".to_owned(),
         ));
     };
-    let files = listed
+    let files: Vec<(PathBuf, u64)> = listed
         .info
         .iter_file_details()
-        .map(|detail| {
-            let path = detail
-                .filename
-                .to_pathbuf()
-                .map_err(|error| ResolveError::Link(format!("Invalid torrent path: {error}")))?;
-            Ok((path, detail.len))
-        })
-        .collect::<Result<Vec<_>, ResolveError>>()?;
+        .map(|detail| (detail.filename.to_pathbuf(), detail.len))
+        .collect();
     let (index, path, size) = select_single_archive(&files).map_err(ResolveError::Link)?;
     if size == 0 {
         return Err(ResolveError::Link("The magnet archive is empty".to_owned()));
@@ -188,7 +182,7 @@ pub(crate) async fn download<R: TransferRecorder>(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_session<R: TransferRecorder>(
-    session: &Session,
+    session: &Arc<Session>,
     uri: &str,
     job: &mut Transfer,
     work_dir: &Path,
