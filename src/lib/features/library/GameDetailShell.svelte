@@ -101,17 +101,19 @@
       <button type="button" class="absolute inset-0 z-0 cursor-zoom-in" aria-label={t("Ingrandisci copertina", $language)} onclick={() => (artworkOpen = true)}></button>
     {/if}
     <div class="pointer-events-none absolute inset-x-2 top-2 z-10 flex gap-2 *:pointer-events-auto">{@render notices?.()}</div>
-    <div class="pointer-events-none relative z-10 flex flex-wrap items-end justify-between gap-4 p-4 pt-14">
+    <div class="pointer-events-none relative z-10 flex items-end gap-4 p-4 pt-14">
       <div class="pointer-events-auto flex min-w-0 max-w-full flex-col gap-2">
-        <div class="flex min-w-0 max-w-full items-end justify-start gap-2">
+        <!-- Narrowing takes width from the logo, then the picker (the flex-1 child), then the play
+             control, which ignores its own shrink-0. The picker keeps at least thumbnail and chevron. -->
+        <div class="flex min-w-0 max-w-full items-end justify-start gap-2 [&>.flex-1]:min-w-26 [&>.flex-1]:basis-36 [&>button]:shrink-0 [&>div:not(.flex-1)]:shrink-999">
           {@render actions()}
         </div>
       </div>
-      <h2 class="pointer-events-none flex min-h-12 min-w-0 max-w-full flex-1 basis-48 [overflow-wrap:anywhere] {artworkKey === null ? '' : 'h-30'} items-end justify-end text-2xl font-semibold leading-tight text-white">
+      <h2 class="pointer-events-none flex min-h-12 min-w-20 flex-1 basis-0 [overflow-wrap:anywhere] {artworkKey === null ? '' : 'h-30'} items-end justify-end text-2xl min-[1100px]:min-w-42 min-[1200px]:min-w-48 font-semibold leading-tight text-white">
         {#if customIconUrl !== null}
-          <img src={customIconUrl} alt={t("Icona personalizzata di {0}", $language, [name])} class="size-full object-contain object-right rtl:object-left" />
+          <img src={customIconUrl} alt={t("Icona personalizzata di {0}", $language, [name])} class="size-full object-contain object-right max-[1440px]:object-bottom-right rtl:object-left max-[1440px]:rtl:object-bottom-left" />
         {:else if steamAppId !== null}
-          <SteamArtwork {steamAppId} asset="logo" caption={false} alt={t("Logo di {0}", $language, [name])} class="size-full object-contain object-right rtl:object-left">
+          <SteamArtwork {steamAppId} asset="logo" caption={false} alt={t("Logo di {0}", $language, [name])} class="size-full object-contain object-right max-[1440px]:object-bottom-right rtl:object-left max-[1440px]:rtl:object-bottom-left">
             {#snippet placeholder()}{@render nameText()}{/snippet}
           </SteamArtwork>
         {:else}
@@ -152,7 +154,7 @@
 {/if}
 
 {#snippet nameText()}
-  <span class="block max-w-full rounded-control bg-black/75 px-3 py-1.5 text-end text-white">{name}</span>
+  <span class="max-w-full rounded-control bg-black/75 border-y-6 border-transparent px-3 text-end text-white line-clamp-7 max-[1100px]:line-clamp-4 max-[1100px]:text-sm">{name}</span>
 {/snippet}
 
 {#snippet backdrop(failed = false)}

@@ -146,7 +146,7 @@
 
 {#snippet badges(option: ReleaseOption)}
   {#if option.profileOf !== undefined}<Badge tone="info" title={t("Con mod", $language)} />{/if}
-  {#if option.sourceName}<span class="flex max-w-32 min-w-0 shrink items-center" title={option.sourceName}><Badge title={option.sourceName} /></span>{/if}
+  {#if option.sourceName}<span class="flex max-w-32 min-w-0 shrink items-center @max-[18rem]:hidden" title={option.sourceName}><Badge title={option.sourceName} /></span>{/if}
   {#if option.isSteam}<Badge tone="info" title="STEAM" />{/if}
   {#if option.availability}<Badge tone={availabilityMeta[option.availability].tone} title={t(availabilityMeta[option.availability].label, $language)} />{/if}
 {/snippet}
@@ -175,10 +175,11 @@
       disabled={disabled || !hasChoices}
       onkeydown={handleKeydown}
       onclick={() => (open ? close() : void expand())}
-      class="flex h-control-hero w-full shrink-0 items-center gap-3 px-3 text-start transition-colors enabled:hover:bg-legio-fill-hover disabled:cursor-default"
+      class="@container flex h-control-hero w-full shrink-0 items-center gap-3 px-3 text-start transition-colors enabled:hover:bg-legio-fill-hover disabled:cursor-default"
     >
       {@render icon(selected.profileOf ?? selected.name, "size-10")}
-      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <!-- A narrow trigger keeps the thumbnail and chevron rather than a sliver of text. -->
+      <span class="flex min-w-0 flex-1 flex-col gap-0.5 @max-[8.5rem]:invisible">
         <span class="flex min-w-0 items-center gap-1.5">
           <span class="min-w-0 truncate text-base leading-5 font-semibold">{selected.name}</span>
           {@render badges(selected)}
