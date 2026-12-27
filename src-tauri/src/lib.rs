@@ -33,6 +33,7 @@ mod desktop_shortcuts;
 mod diagnostics;
 mod discord_presence;
 mod disk_usage;
+mod download_eta;
 mod download_policy;
 mod download_queue;
 mod download_resolver;

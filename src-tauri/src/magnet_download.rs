@@ -1,23 +1,70 @@
 use std::{
+    collections::HashSet,
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Arc, atomic::Ordering},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, Session, SessionOptions,
     limits::LimitsConfig,
 };
+use reqwest::Url;
 use tokio::sync::watch;
 
 use crate::{
+    download_eta::EtaMeter,
     download_queue::transfer::{Bandwidth, Progress, Transfer, TransferError, TransferRecorder},
     download_resolver::ResolveError,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const METADATA_TIMEOUT: Duration = Duration::from_secs(25);
+const DEFAULT_TRACKERS: &[&str] = &[
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.tracker.cl:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://tracker.theoks.net:6969/announce",
+    "udp://tracker-udp.gbitt.info:80/announce",
+    "udp://explodie.org:6969/announce",
+    "udp://tracker2.dler.org:80/announce",
+    "udp://tracker.dler.org:6969/announce",
+    "udp://tracker.bittor.pw:1337/announce",
+    "udp://tracker.fnix.net:6969/announce",
+    "udp://tracker.filemail.com:6969/announce",
+    "udp://bittorrent-tracker.e-n-c-r-y-p-t.net:1337/announce",
+    "udp://tracker.qu.ax:6969/announce",
+    "http://tracker.renfei.net:8080/announce",
+    "http://tracker.mywaifu.best:6969/announce",
+    "http://tracker1.itzmx.com:8080/announce",
+    "https://tracker.pmman.tech:443/announce",
+    "https://tracker.foreverpirates.co:443/announce",
+];
+
+fn merged_trackers(uri: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut trackers = Vec::new();
+    if let Ok(parsed) = Url::parse(uri) {
+        for (key, value) in parsed.query_pairs() {
+            if key == "tr" {
+                let tracker = value.trim();
+                if !tracker.is_empty() && seen.insert(tracker.to_owned()) {
+                    trackers.push(tracker.to_owned());
+                }
+            }
+        }
+    }
+    for tracker in DEFAULT_TRACKERS {
+        if seen.insert((*tracker).to_owned()) {
+            trackers.push((*tracker).to_owned());
+        }
+    }
+    trackers
+}
 
 fn leech_only_options(download_bps: u64) -> SessionOptions {
     let download_bps = NonZeroU32::new(download_bps.min(u32::MAX as u64) as u32);
@@ -83,6 +130,7 @@ async fn resolve_metadata(
             AddTorrent::from_url(uri),
             Some(AddTorrentOptions {
                 list_only: true,
+                trackers: Some(merged_trackers(uri)),
                 ..Default::default()
             }),
         ),
@@ -214,6 +262,7 @@ async fn run_session<R: TransferRecorder>(
             Some(AddTorrentOptions {
                 overwrite: true,
                 only_files: Some(vec![file_index]),
+                trackers: Some(merged_trackers(uri)),
                 ..Default::default()
             }),
         ) => result.map_err(|error| TransferError::Link(format!("Failed to add magnet link: {error}")))?,
@@ -221,9 +270,7 @@ async fn run_session<R: TransferRecorder>(
     let handle = added
         .into_handle()
         .ok_or_else(|| TransferError::Link("Magnet torrent did not return a handle".to_owned()))?;
-    let mut last_tick = Instant::now();
-    let mut last_bytes = 0u64;
-    let mut smoothed_speed: Option<f64> = None;
+    let mut meter = EtaMeter::default();
 
     loop {
         if *stopped.borrow() {
@@ -234,19 +281,7 @@ async fn run_session<R: TransferRecorder>(
             return Err(TransferError::Network(error));
         }
         let bytes = stats.progress_bytes.min(archive_size);
-        let elapsed = last_tick.elapsed();
-        let speed = if elapsed.as_secs_f64() > 0.0 {
-            let instant = bytes.saturating_sub(last_bytes) as f64 / elapsed.as_secs_f64();
-            let next = match smoothed_speed {
-                Some(prev) => prev + (instant - prev) * 0.3,
-                None => instant,
-            };
-            smoothed_speed = Some(next);
-            next as u64
-        } else {
-            smoothed_speed.unwrap_or(0.0) as u64
-        };
-        let eta = (speed > 0).then(|| archive_size.saturating_sub(bytes).div_ceil(speed));
+        let (speed, eta) = meter.update(bytes, archive_size);
         recorder
             .save_progress(Progress {
                 bytes,
@@ -255,8 +290,6 @@ async fn run_session<R: TransferRecorder>(
                 etag: None,
             })
             .await?;
-        last_tick = Instant::now();
-        last_bytes = bytes;
         if stats.finished {
             break;
         }
@@ -314,5 +347,20 @@ mod tests {
             select_single_archive(&[(PathBuf::from("a.zip"), 10), (PathBuf::from("b.rar"), 20),])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn merges_and_deduplicates_magnet_trackers() {
+        let uri = "magnet:?xt=urn:btih:abc&tr=udp%3A%2F%2Fcustom.example%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce";
+        let trackers = merged_trackers(uri);
+        assert_eq!(trackers[0], "udp://custom.example:6969/announce");
+        assert_eq!(
+            trackers
+                .iter()
+                .filter(|t| t.as_str() == "udp://tracker.opentrackr.org:1337/announce")
+                .count(),
+            1
+        );
+        assert!(trackers.len() > DEFAULT_TRACKERS.len());
     }
 }
