@@ -1,6 +1,6 @@
 use crate::download_resolver::{PlainHttp, ResolveError, ResolvedDownload, ResolvedFile};
 use reqwest::{
-    Client, Method, Url,
+    Client, Method, StatusCode, Url,
     header::{HeaderMap, HeaderValue},
 };
 use serde::{
@@ -256,6 +256,7 @@ async fn response_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, Gofi
 enum GofileError {
     Unauthorized,
     Network(String),
+    Http(StatusCode),
     RateLimited(Option<Duration>),
     Other(String),
 }
@@ -270,6 +271,7 @@ impl std::fmt::Display for GofileError {
             Self::Unauthorized => {
                 formatter.write_str("GoFile rejected the account or website token")
             }
+            Self::Http(status) => write!(formatter, "HTTP {}", status.as_u16()),
             Self::RateLimited(_) => formatter.write_str("GoFile rate limit reached; retry later"),
             Self::Network(message) | Self::Other(message) => formatter.write_str(message),
         }
@@ -290,6 +292,7 @@ impl From<GofileError> for ResolveError {
     fn from(error: GofileError) -> Self {
         match error {
             GofileError::Network(message) => Self::Network(message),
+            GofileError::Http(status) => Self::Http(status),
             GofileError::RateLimited(retry_after) => Self::RateLimited {
                 message: GofileError::RateLimited(retry_after).to_string(),
                 retry_after,
@@ -331,7 +334,7 @@ async fn request(
             .send()
             .await
             .map_err(network_error)?;
-        let status = response.status().as_u16();
+        let status = response.status();
         let retry_after = crate::download_resolver::retry_after(response.headers());
         let bytes = response_bytes(response).await?;
         let result = decode_reply(status, &bytes, retry_after);
@@ -340,7 +343,7 @@ async fn request(
             && attempt < 2
             && result.is_err()
             && (matches!(result, Err(GofileError::RateLimited(_)))
-                || matches!(status, 408 | 425 | 500 | 502 | 503 | 504))
+                || matches!(status.as_u16(), 408 | 425 | 500 | 502 | 503 | 504))
         {
             tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
             continue;
@@ -350,19 +353,20 @@ async fn request(
     Err("GoFile retry limit reached".into())
 }
 fn decode_reply(
-    status: u16,
+    status: StatusCode,
     bytes: &[u8],
     retry_after: Option<Duration>,
 ) -> Result<Reply, GofileError> {
-    if status == 429 {
+    if status == StatusCode::TOO_MANY_REQUESTS {
         return Err(GofileError::RateLimited(retry_after));
     }
     let reply = serde_json::from_slice::<Reply>(bytes)
         .ok()
         .filter(|reply| !reply.status.trim().is_empty())
-        .ok_or_else(|| match status {
+        .ok_or_else(|| match status.as_u16() {
             401 | 403 => GofileError::Unauthorized,
-            _ => format!("GoFile returned an invalid API response (HTTP {status})").into(),
+            _ if ResolveError::Http(status).is_transient() => GofileError::Http(status),
+            code => format!("GoFile returned an invalid API response (HTTP {code})").into(),
         })?;
     if reply.status == "ok" {
         return Ok(reply);
@@ -865,7 +869,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_precedes_http_auth_errors() {
+    fn api_status_precedes_http_errors() {
         for (status, message) in [
             ("error-passwordWrong", "The GoFile password is incorrect"),
             ("error-notFound", "GoFile content was not found"),
@@ -873,18 +877,27 @@ mod tests {
         ] {
             let body = format!(r#"{{"status":"{status}","metadata":null}}"#);
             assert!(matches!(
-                decode_reply(401, body.as_bytes(), None),
+                decode_reply(StatusCode::UNAUTHORIZED, body.as_bytes(), None),
                 Err(GofileError::Other(reason)) if reason == message
             ));
         }
         assert!(matches!(
-            decode_reply(403, b"<html>", None),
+            decode_reply(StatusCode::FORBIDDEN, b"<html>", None),
             Err(GofileError::Unauthorized)
         ));
         assert!(matches!(
-            decode_reply(200, br#"{"status":"error-wrongToken"}"#, None),
+            decode_reply(StatusCode::OK, br#"{"status":"error-wrongToken"}"#, None),
             Err(GofileError::Unauthorized)
         ));
+        for code in [408, 425, 503, 599] {
+            let status = StatusCode::from_u16(code).unwrap();
+            let Err(error) = decode_reply(status, b"<html>", None) else {
+                panic!("unexpected success for HTTP {code}");
+            };
+            let error = ResolveError::from(error);
+            assert!(matches!(error, ResolveError::Http(actual) if actual == status));
+            assert!(error.is_transient());
+        }
     }
 
     #[test]
