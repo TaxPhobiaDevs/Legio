@@ -385,24 +385,24 @@ pub(crate) async fn body_text(mut response: Response) -> Result<String, ResolveE
 }
 
 pub(crate) fn extract_link(provider: Provider, html: &str) -> Result<String, String> {
-    if provider == Provider::Mediafire {
-        if let Some(found) = MEDIAFIRE_PRE_DOWNLOAD.captures(html).and_then(|c| c.get(1)) {
-            let link = found.as_str().replace("&amp;", "&");
-            let normalized = if link.starts_with("//") {
-                format!("https:{link}")
-            } else if link.starts_with("http://") || link.starts_with("https://") {
-                link
-            } else {
-                format!("https://{link}")
-            };
-            if let Ok(parsed) = Url::parse(&normalized)
-                && matches!(
-                    parsed.host_str(),
-                    Some("mediafire.com" | "www.mediafire.com")
-                )
-            {
-                return Ok(normalized);
-            }
+    if provider == Provider::Mediafire
+        && let Some(found) = MEDIAFIRE_PRE_DOWNLOAD.captures(html).and_then(|c| c.get(1))
+    {
+        let link = found.as_str().replace("&amp;", "&");
+        let normalized = if link.starts_with("//") {
+            format!("https:{link}")
+        } else if link.starts_with("http://") || link.starts_with("https://") {
+            link
+        } else {
+            format!("https://{link}")
+        };
+        if let Ok(parsed) = Url::parse(&normalized)
+            && matches!(
+                parsed.host_str(),
+                Some("mediafire.com" | "www.mediafire.com")
+            )
+        {
+            return Ok(normalized);
         }
     }
     let pattern = match provider {
