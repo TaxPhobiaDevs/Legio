@@ -27,7 +27,7 @@ const mocks = {
  'src/lib/features/settings/SourceSettings.svelte': empty,
  'src/lib/features/settings/LibrarySettings.svelte': empty,
  'src/lib/stores/bootstrap': d('export const configureSteamScanInterval=()=>{};'),
- 'src/lib/services/app-updater': d(storeImport + 'export const updateState=writable({});export const checkForAppUpdate=()=>{};export const installAppUpdate=()=>{};'),
+ 'src/lib/services/app-updater': d(storeImport + 'export const updateState=writable({});export const checkForAppUpdate=()=>{};export const restartUpdatedApp=()=>{};export const installAppUpdate=()=>{};'),
  'src/lib/services/downloads': d(`
  export const listDownloads=async()=>({jobs:[],hasUnfinishedWork:false});export const getDownloadBandwidthLimit=async()=>globalThis.frontendRepro.bandwidth;
  export const getInstalledFolderInfo=async()=>({directory:(globalThis.frontendRepro.current.downloadPath??'/old')+'/installed',freeBytes:300,totalBytes:500});export const openInstalledFolder=async()=>{};

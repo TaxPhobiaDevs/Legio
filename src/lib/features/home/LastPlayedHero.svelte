@@ -15,13 +15,15 @@
   import { heroStats } from "./home-model";
   import { gameArtworkRevision, acquireGameArtwork } from "../../services/game-artwork";
   import { ensureSteamDetails } from "../../stores/steam-details";
-  import { abortGameLaunch, cancelPendingGameId, launchStateByGame, pendingGameId, playGame, stopGameProcess } from "../../stores/launch";
+  import { abortGameLaunch, cancelPendingGameId, launchStateByGame, launchStates, pendingGameId, playGame, stopGameProcess } from "../../stores/launch";
   import { openGame } from "../../stores/navigation";
+  import { recentGameIds } from "../../stores/playtime";
   import { toMessage } from "../../utils/errors";
   import { windowVisible } from "../../stores/window-activity";
   import { markStartupCover } from "../../utils/startup-metrics";
   import Button from "../../components/ui/Button.svelte";
   import Icon from "../../components/ui/Icon.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import GameLaunchControls from "../library/GameLaunchControls.svelte";
   import GameLogo from "../library/GameLogo.svelte";
   import SteamArtwork from "../library/SteamArtwork.svelte";
@@ -74,18 +76,22 @@
   </div>
   <div class="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 via-black/60 to-black/35"></div>
   <div class="flex min-w-0 flex-col items-start gap-2 text-white">
-    <div class="flex flex-wrap items-center gap-2">
-      <p class="text-xs font-medium uppercase tracking-wide text-white/90">{t("Continua a giocare", $language)}</p>
-      <GameStatusBadges {status} {hasUpdate} />
-    </div>
+    <ResourceRetry resource={launchStates} message={t("Impossibile leggere lo stato dei giochi.", $language)} class="w-full text-sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="text-xs font-medium uppercase tracking-wide text-white/90">{t("Continua a giocare", $language)}</p>
+        <GameStatusBadges {status} {hasUpdate} />
+      </div>
+    </ResourceRetry>
     <h2 class="sr-only">{game.name}</h2>
     <GameLogo {game} class="h-16 w-auto max-w-full object-contain object-left rtl:object-right @min-[30rem]:h-24" />
-    <p class="flex flex-wrap gap-x-2 text-sm tabular-nums text-white/90">
-      {#each stats as part, index (index)}
-        {#if index > 0}<span aria-hidden="true">&middot;</span>{/if}
-        <span>{part}</span>
-      {/each}
-    </p>
+    <ResourceRetry resource={recentGameIds} message={t("Impossibile leggere i giochi recenti.", $language)} class="w-full text-sm">
+      <p class="flex flex-wrap gap-x-2 tabular-nums text-white/90">
+        {#each stats as part, index (index)}
+          {#if index > 0}<span aria-hidden="true">&middot;</span>{/if}
+          <span>{part}</span>
+        {/each}
+      </p>
+    </ResourceRetry>
   </div>
   <div class="mt-4 flex shrink-0 items-center gap-2">
     <GameLaunchControls {game} {launch} variant="primary" size="hero" menuAbove class="min-w-0 flex-1 @min-[30rem]:w-84 @min-[30rem]:flex-none"

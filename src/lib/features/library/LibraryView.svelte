@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import Button from "../../components/ui/Button.svelte";
   import { playStatusLabel } from "./library-labels";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import Skeleton from "../../components/ui/Skeleton.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
   import Icon from "../../components/ui/Icon.svelte";
@@ -12,7 +13,7 @@
   import { markStartup } from "../../utils/startup-metrics";
   import { addGameDialogOpen, libraryCollection, libraryPortrait, libraryQuery, libraryView, updateLibraryView } from "../../stores/library-ui";
   import { libraryOrganization, organizationByGame, setFavorite } from "../../stores/library-organization";
-  import { launchStateByGame } from "../../stores/launch";
+  import { launchStateByGame, launchStates } from "../../stores/launch";
   import { activeSection, openGame, selectedGameId } from "../../stores/navigation";
   import { showTitleBarContent } from "../../stores/title-bar";
   import { playtimeByGame, startActivePlaytimeRefresh } from "../../stores/playtime";
@@ -153,6 +154,10 @@
       {:else}
         <span class="truncate tabular-nums">{visible.length === 1 ? t("1 gioco", $language) : t("{0} giochi", $language, [visible.length])}</span>
       {/if}
+      <div class="flex min-w-0 flex-1 basis-0 items-center justify-end gap-4">
+        <ResourceRetry resource={libraryOrganization} message={t("Impossibile caricare le raccolte della libreria.", $language)} />
+        <ResourceRetry resource={launchStates} message={t("Impossibile leggere lo stato dei giochi.", $language)} />
+      </div>
     </div>
   {/if}
 

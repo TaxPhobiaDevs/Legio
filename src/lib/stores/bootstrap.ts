@@ -75,11 +75,11 @@ export async function hydrateApp(): Promise<void> {
   ]);
   const startup = await getStartupRecoveryStatus();
   markStartup("recovery-ready");
-  if (startup.recoveryError !== null) showToast(startup.recoveryError, "error", { persistent: true });
+  if (startup.recoveryError !== null) showToast(startup.recoveryError, "error");
   if (startup.startupLaunchError !== null) launchError.set(startup.startupLaunchError);
   if (!startupWarningsShown && startup.startupWarnings.length > 0) {
     startupWarningsShown = true;
-    showToast(t("Alcuni dati non sono stati caricati all'avvio: {0}", undefined, [startup.startupWarnings.join("; ")]), "warning", { persistent: true });
+    showToast(t("Alcuni dati non sono stati caricati all'avvio: {0}", undefined, [startup.startupWarnings.join("; ")]), "warning");
   }
   await Promise.all([
     games.load(),

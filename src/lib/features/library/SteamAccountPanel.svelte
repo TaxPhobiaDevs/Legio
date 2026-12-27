@@ -40,7 +40,7 @@
   const autosave = createDraftAutosave<string>({
     capture: () => selection,
     persist: async (value) => { await saveGameSteamAccount(game.id, value === noAccount ? null : value); },
-    onError: (error) => showToast(toMessage(error), "error", { persistent: true }),
+    onError: (error) => showToast(toMessage(error), "error"),
   });
   autosave.setBaseline(untrack(() => selection));
 
@@ -64,6 +64,7 @@
     emptyMessage={t("Nessun account Steam salvato trovato su questo dispositivo.", $language)}
     errorMessage={t("Non è stato possibile leggere gli account Steam salvati.", $language)}
     onRetry={refresh}
+    compact
   />
 
   <p class="text-sm text-legio-fg-muted">{t("L'account scelto viene applicato al prossimo avvio. Steam viene chiuso e riavviato quando serve per passare all'account salvato.", $language)}</p>

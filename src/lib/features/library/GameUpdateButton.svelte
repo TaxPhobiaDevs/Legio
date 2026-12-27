@@ -54,7 +54,7 @@
   async function queue(accepted = false): Promise<void> {
     pending = true; confirming = false;
     try { await queueGameUpdate(gameId, accepted); await downloads.reload(); }
-    catch (reason) { showToast(toMessage(reason), "error", { persistent: true }); }
+    catch (reason) { showToast(toMessage(reason), "error"); }
     finally { pending = false; }
   }
 </script>

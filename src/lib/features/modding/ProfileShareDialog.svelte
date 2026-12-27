@@ -55,7 +55,7 @@
       await exportModProfileFile(gameId, profile.id, destination);
       showToast(t("Profilo esportato in {0}", $language, [fileNameOf(destination)]), "success");
     } catch (reason) {
-      showToast(toMessage(reason), "error", { persistent: true });
+      showToast(toMessage(reason), "error");
     } finally {
       exporting = false;
     }
@@ -70,7 +70,7 @@
       code = await shareModProfileCode(gameId, profile.id);
       showToast(t("Codice di condivisione generato.", $language), "success");
     } catch (reason) {
-      showToast(toMessage(reason), "error", { persistent: true });
+      showToast(toMessage(reason), "error");
     } finally {
       generating = false;
     }

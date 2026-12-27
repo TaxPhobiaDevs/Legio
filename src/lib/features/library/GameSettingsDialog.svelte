@@ -73,13 +73,13 @@
     transferPickerOpen = false;
     transferPending = true;
     // The dialog can change section or close while the files move.
-    const notice = showToast(t("Trasferimento di {0} in corso...", $language, [game.name]), "info", { persistent: true });
+    const notice = showToast(t("Trasferimento di {0} in corso...", $language, [game.name]), "info", { running: true });
     try {
       const result = await transferGame(game.id, library.id);
       reconcileGame(result.game);
-      if (result.warning) showToast(result.warning, "warning", { persistent: true });
+      if (result.warning) showToast(result.warning, "warning");
       showToast(t("Gioco trasferito.", $language), "success");
-    } catch (error) { showToast(toMessage(error), "error", { persistent: true }); }
+    } catch (error) { showToast(toMessage(error), "error"); }
     finally { dismissToastEntry(notice); transferPending = false; void gameLibraries.reload(); }
   }
 
@@ -89,9 +89,9 @@
       const result = await createDesktopShortcut(game.id);
       shortcutPath = result.path;
       showToast(t("Collegamento creato: {0}", $language, [result.path]), "success");
-      if (result.warning) showToast(result.warning, "warning", { persistent: true });
+      if (result.warning) showToast(result.warning, "warning");
     }
-    catch (error) { showToast(toMessage(error), "error", { persistent: true }); }
+    catch (error) { showToast(toMessage(error), "error"); }
     finally { shortcutPending = false; }
   }
 

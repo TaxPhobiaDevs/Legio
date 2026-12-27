@@ -12,6 +12,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import Skeleton from "../../components/ui/Skeleton.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
   import { games } from "../../stores/games";
@@ -22,7 +23,7 @@
   import { steamLibrary, importSteamLibrary } from "../../stores/steam-library";
   import { settings } from "../../stores/settings";
   import { markStartup } from "../../utils/startup-metrics";
-  import { playtime, recentGamesList, startActivePlaytimeRefresh } from "../../stores/playtime";
+  import { playtime, recentGameIds, recentGamesList, startActivePlaytimeRefresh } from "../../stores/playtime";
   import GameCard from "../library/GameCard.svelte";
   import GameSettingsDialog from "../library/GameSettingsDialog.svelte";
   import ChangelogPanel from "./ChangelogPanel.svelte";
@@ -85,7 +86,9 @@
         <section class="legio-glass flex min-h-0 flex-1 flex-col items-start justify-center-safe gap-4 overflow-y-auto rounded-panel p-6">
           <Icon name="play" size="xl" class="text-legio-activity" />
           <h1 class="legio-page-title">{t("La tua prossima partita ti aspetta", $language)}</h1>
-          <p class="max-w-xl text-sm text-legio-fg-muted">{t("Avvia un gioco dalla libreria. Qui troverai l'ultima partita e la tua attività di gioco.", $language)}</p>
+          <ResourceRetry resource={recentGameIds} message={t("Impossibile leggere i giochi recenti.", $language)} class="w-full max-w-xl text-sm text-legio-fg-muted">
+            <p>{t("Avvia un gioco dalla libreria. Qui troverai l'ultima partita e la tua attività di gioco.", $language)}</p>
+          </ResourceRetry>
           <Button label={t("Apri la libreria", $language)} variant="secondary" onClick={() => selectSection('library')} />
         </section>
       {/if}

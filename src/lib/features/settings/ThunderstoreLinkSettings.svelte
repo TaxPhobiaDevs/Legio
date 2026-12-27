@@ -19,7 +19,7 @@
     try {
       const handler = await setModLinksEnabled(enabled);
       const note = handler === null ? null : linkReleaseNote(handler, $language);
-      if (note !== null) showToast(note, "warning", { persistent: true });
+      if (note !== null) showToast(note, "warning");
     } catch (cause) {
       showToast(t("Impossibile modificare i collegamenti di Thunderstore.", $language), "error", { detail: toMessage(cause) });
     } finally {

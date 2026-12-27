@@ -3,6 +3,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Dialog from "../../components/ui/Dialog.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
   import type { PlayStatus } from "../../services/library-organization";
   import { addCollection, libraryOrganization, setCollections, setPlayStatus } from "../../stores/library-organization";
@@ -46,7 +47,9 @@
       {#each collections as collection (collection.id)}
         <Toggle label={collection.name} checked={selected.has(collection.id)} disabled={action.pending} onChange={(checked) => void toggle(collection.id, checked)} />
       {:else}
-        <p class="text-sm text-legio-fg-muted">{t("Nessuna raccolta. Creane una qui sotto.", $language)}</p>
+        <RetryLine failed={$libraryOrganization.status === "error"} message={t("Impossibile caricare le raccolte della libreria.", $language)} detail={$libraryOrganization.error} onRetry={() => void libraryOrganization.reload()} class="text-sm text-legio-fg-muted">
+          <p>{t("Nessuna raccolta. Creane una qui sotto.", $language)}</p>
+        </RetryLine>
       {/each}
     </fieldset>
     <CreateCollectionForm id="organize-new-collection" disabled={action.pending} onCreate={create} />

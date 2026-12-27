@@ -20,12 +20,14 @@
   import { showToast } from "../../stores/toast";
   import SettingsRow from "../../components/ui/SettingsRow.svelte";
   import Button from "../../components/ui/Button.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   let status = $state<NetworkLogStatus | null>(null);
   let applicationStatus = $state<ApplicationLogStatus | null>(null);
   let saving = $state(false);
   let launchDirectory = $state<string | null>(null);
   let creatingBundle = $state(false);
+  let refreshError = $state<string | null>(null);
 
   onMount(() => { void refresh(); });
 
@@ -42,8 +44,10 @@
       lastApplicationWarning = applicationStatus.lastError;
       if ($appInfo.data.platform === "linux") launchDirectory = await getCompatibilityLogsDirectory();
       lastRefreshError = null;
+      refreshError = null;
     } catch (cause) {
       const detail = toMessage(cause);
+      refreshError = detail;
       if (detail === lastRefreshError) return;
       lastRefreshError = detail;
       showToast(t("Impossibile leggere lo stato dei log.", $language), "error", { detail, onRetry: () => { lastRefreshError = null; void refresh(); } });
@@ -79,7 +83,9 @@
     <ToggleSetting label={t("Salva log applicativi", $language)} defaultValue={defaultSettings.applicationLoggingEnabled} checked={$settings.data.applicationLoggingEnabled} disabled={saving} onChange={(enabled) => void setLogging("application", enabled)} />
     <p class="text-xs text-legio-fg-muted">{t("Registra avvio, navigazione, errori e panic in app.txt. Per diagnosticare un crash, attiva i log e riavvia Legio prima di riprodurlo.", $language)}</p>
     <ToggleSetting label={t("Salva log di rete", $language)} defaultValue={defaultSettings.diagnosticsEnabled} checked={$settings.data.diagnosticsEnabled} disabled={saving} onChange={(enabled) => void setLogging("network", enabled)} />
-    <p class="text-xs text-legio-fg-muted">{t("Entrambi i log sono disattivati di default. I file vengono ruotati per limitare lo spazio occupato; disattivarli interrompe la registrazione di nuovi eventi.", $language)}</p>
+    <RetryLine failed={refreshError !== null} message={t("Impossibile leggere lo stato dei log.", $language)} detail={refreshError} onRetry={() => { lastRefreshError = null; void refresh(); }} class="text-xs text-legio-fg-muted">
+      <p>{t("Entrambi i log sono disattivati di default. I file vengono ruotati per limitare lo spazio occupato; disattivarli interrompe la registrazione di nuovi eventi.", $language)}</p>
+    </RetryLine>
     {#if applicationStatus?.directory ?? status?.directory}
       <div class="pt-3">
         <p class="text-xs text-legio-fg-muted">{t("Cartella dei log", $language)}</p>

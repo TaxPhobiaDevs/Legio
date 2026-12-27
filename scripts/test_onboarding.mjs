@@ -75,6 +75,35 @@ test("Linux saves compatibility before marking onboarding complete", async () =>
   setup.endOnboardingPreview();
 });
 
+test("retrying the runners keeps the compatibility choices", async () => {
+  store.set({ data: structuredClone(prefs) });
+  globalThis.setupAppInfo.set({ data: { platform: "linux" } });
+  const failing = new Set(["get_compatibility_defaults", "list_compatibility_runners"]);
+  let pending = Promise.resolve();
+  globalThis.setupInvoke = async (command) => {
+    await pending;
+    if (failing.has(command)) throw new Error("unavailable");
+    if (command === "get_compatibility_defaults") return { runnerPath: null, prefixRoot: null, debugLogging: false };
+    if (command === "list_compatibility_runners") return { runners: [], diagnostics: [] };
+  };
+  await setup.startOnboarding();
+  assert.equal(get(setup.onboarding).compatibility, null);
+  failing.delete("get_compatibility_defaults");
+  await setup.loadOnboardingCompatibility();
+  setup.changeCompatibility({ prefixRoot: "/prefixes" });
+  assert.equal(get(setup.onboarding).runnersFailed, true);
+  failing.clear();
+  let answer;
+  pending = new Promise((resolve) => { answer = resolve; });
+  const retry = setup.loadOnboardingCompatibility();
+  setup.changeCompatibility({ prefixRoot: null, debugLogging: true });
+  answer();
+  await retry;
+  assert.equal(get(setup.onboarding).runnersFailed, false);
+  assert.deepEqual(get(setup.onboarding).compatibility, { runnerPath: null, prefixRoot: null, debugLogging: true });
+  setup.endOnboardingPreview();
+});
+
 test("using current settings discards appearance edits and cleans unused backgrounds on exit", async () => {
   const initial = { ...structuredClone(prefs), appearance: { background: "saved-background" } };
   store.set({ data: initial });

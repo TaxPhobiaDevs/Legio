@@ -287,15 +287,18 @@ dialog.legio-dialog[data-visible="true"]::backdrop { opacity: 1; }
 .legio-toast {
   position: fixed;
   inset: auto;
-  inset-block-end: 1.25rem;
-  inset-inline-end: 1.25rem;
+  inset-block-end: 0;
+  inset-inline-end: 0;
   z-index: 100;
   box-sizing: border-box;
-  width: max-content;
-  max-width: min(28rem, calc(100vw - 2.5rem));
+  /* A fixed column: its padding leaves room for the shadows and motion that scrolling would clip. */
+  width: min(30.5rem, 100vw);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
   margin: 0;
-  max-height: calc(100dvh - 2.5rem);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   pointer-events: none;
 }
 .legio-toast:not([popover])[data-active="false"] {

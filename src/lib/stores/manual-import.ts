@@ -59,7 +59,7 @@ export async function pickExecutable(startPath?: string | null): Promise<void> {
     chooseCandidate(executable);
   } catch (error) {
     if (request !== generation) return;
-    showToast(toMessage(error), "error", { persistent: true });
+    showToast(toMessage(error), "error");
     manualImport.update((state) => ({ ...state, error: toMessage(error) }));
   }
 }
@@ -105,7 +105,7 @@ export async function browseGameDirectory(startPath?: string | null): Promise<vo
     await rescanDirectory(directory);
   } catch (error) {
     if (request !== generation) return;
-    showToast(toMessage(error), "error", { persistent: true });
+    showToast(toMessage(error), "error");
     manualImport.update((state) => ({ ...state, error: toMessage(error) }));
   }
 }

@@ -169,6 +169,11 @@ toast plus background outcomes (download finished or failed, update available, s
 failure), at most 100 entries in memory. Opening it marks them read; a retry runs once and is
 dropped when it no longer applies.
 
+Every toast closes after five seconds, whatever its tone, detail or retry; the history keeps all
+three. Hovering a toast, or keyboard focus inside one, pauses the countdown of all of them, and
+each then continues with the time it had left. New text restarts it. Only a notice for work still
+in progress stays: pass `running: true` to `showToast`, and dismiss it in `finally`.
+
 ## Typography
 
 | Style | Classes | Use |
@@ -208,8 +213,9 @@ Loading states use `Skeleton` blocks with the size of the real layout inside a `
 `aria-busy` block with hidden text; the pulse stops under reduced motion.
 
 Transitions use `--legio-motion` and `--legio-ease` by default; zoom and layout changes
-use `--legio-motion-slow`. Dialogs, toasts and menus take 200 ms. Reduced motion
-removes transitions. Visually hidden inputs, such as segmented options and theme
+use `--legio-motion-slow`. Dialogs and menus take 200 ms. Toasts spring in, leave in 160 ms and
+glide into the space a neighbour frees, while their status icon is drawn once
+(`toast-motion.ts`). Reduced motion removes transitions. Visually hidden inputs, such as segmented options and theme
 tiles, draw the same focus outline on their visible control.
 
 ## Accessibility

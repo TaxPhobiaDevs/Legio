@@ -78,7 +78,7 @@
     try {
       await action(lead.id);
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     } finally {
       busy = false;
     }

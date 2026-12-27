@@ -15,26 +15,36 @@ interface State {
   draft: Settings | null;
   compatibility: CompatibilityDefaults | null;
   runners: CompatibilityRunner[];
+  runnersFailed: boolean;
   loading: boolean;
   saving: boolean;
 }
-export const onboarding = writable<State>({ draft: null, compatibility: null, runners: [], loading: false, saving: false });
+export const onboarding = writable<State>({ draft: null, compatibility: null, runners: [], runnersFailed: false, loading: false, saving: false });
 let loadId = 0;
 let initialDraft: Settings | null = null;
 
 export async function startOnboarding(): Promise<void> {
-  const request = ++loadId;
+  ++loadId;
   const draft = structuredClone(get(settings).data);
   initialDraft = structuredClone(draft);
-  onboarding.set({ draft, compatibility: null, runners: [], loading: get(appInfo).data.platform === "linux", saving: false });
-  if (get(appInfo).data.platform !== "linux") return;
-  const [defaults, discovery] = await Promise.allSettled([getCompatibilityDefaults(), listCompatibilityRunners()]);
+  onboarding.set({ draft, compatibility: null, runners: [], runnersFailed: false, loading: false, saving: false });
+  if (get(appInfo).data.platform === "linux") await loadOnboardingCompatibility();
+}
+
+/** Reads the runners and, unless they are already loaded, the defaults, so a retry keeps the choices made so far. */
+export async function loadOnboardingCompatibility(): Promise<void> {
+  const request = loadId;
+  const { compatibility, loading } = get(onboarding);
+  if (loading) return;
+  onboarding.update((state) => ({ ...state, loading: true }));
+  const [defaults, discovery] = await Promise.allSettled([compatibility ?? getCompatibilityDefaults(), listCompatibilityRunners()]);
   if (request !== loadId) return;
   if (defaults.status === "rejected") showToast(t("Impossibile leggere i default di compatibilità."), "error", { detail: toMessage(defaults.reason) });
   const diagnostics = discovery.status === "fulfilled" ? discovery.value.diagnostics : [toMessage(discovery.reason)];
   if (diagnostics.length > 0) showToast(t("Rilevamento runner"), "warning", { detail: diagnostics.join("\n") });
   onboarding.update((state) => ({ ...state, loading: false,
-    compatibility: defaults.status === "fulfilled" ? defaults.value : null,
+    compatibility: state.compatibility ?? (defaults.status === "fulfilled" ? defaults.value : null),
+    runnersFailed: discovery.status === "rejected",
     runners: discovery.status === "fulfilled" ? discovery.value.runners : [],
   }));
 }

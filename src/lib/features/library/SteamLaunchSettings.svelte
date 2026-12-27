@@ -10,29 +10,35 @@
   import Panel from "../../components/ui/Panel.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import ResetSetting from "../../components/ui/ResetSetting.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { formatLaunchArguments, parseLaunchArguments } from "../../utils/launch-arguments";
 
   let { game }: { game: Game } = $props();
   let argumentsText = $state("");
   let loading = $state(true);
+  let failed = $state(false);
 
   const autosave = createDraftAutosave<string>({
     capture: () => argumentsText,
     invalid: (value) => readParseError(() => parseLaunchArguments(value)),
     persist: async (value) => { await saveSteamLaunchConfig(game.id, { arguments: parseLaunchArguments(value) }); },
-    onError: (cause) => showToast(toMessage(cause), "error", { persistent: true }),
+    onError: (cause) => showToast(toMessage(cause), "error"),
   });
 
-  onMount(() => {
+  onMount(load);
+
+  function load(): void {
+    loading = true;
+    failed = false;
     void getSteamLaunchConfig(game.id)
       .then((config) => { argumentsText = formatLaunchArguments(config.arguments); autosave.setBaseline(argumentsText); })
-      .catch((cause) => { showToast(toMessage(cause), "error", { persistent: true }); })
+      .catch((cause) => { failed = true; showToast(toMessage(cause), "error"); })
       .finally(() => (loading = false));
-  });
+  }
 </script>
 
 <Panel title={t("Argomenti di avvio Steam", $language)}>
-
+  <RetryLine {failed} message={t("Impossibile caricare le impostazioni di avvio.", $language)} onRetry={load} class="text-sm text-legio-fg-muted">
   <div class="flex items-end gap-2"><div class="min-w-0 flex-1"><TextField
     id="steam-launch-arguments"
     label={t("Opzioni di avvio", $language)}
@@ -43,5 +49,6 @@
     onblur={autosave.reportInvalid}
     oninput={(value) => (argumentsText = value)}
   /></div><ResetSetting label={t("Ripristina opzioni di avvio", $language)} disabled={loading || argumentsText === ""} onClick={() => { argumentsText = ""; }} /></div>
+  </RetryLine>
   <p class="text-xs text-legio-fg-subtle">{t("Gli argomenti vengono passati a Steam quando avvii questo gioco da Legio.", $language)}</p>
 </Panel>

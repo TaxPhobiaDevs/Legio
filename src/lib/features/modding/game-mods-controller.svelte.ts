@@ -102,7 +102,7 @@ export class GameModsController {
     this.#autoBindAttemptedFor = gameId;
     bindGame(gameId, ecosystemGameId).catch((error: unknown) => {
       this.autoBindFailed = true;
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     });
   };
 
