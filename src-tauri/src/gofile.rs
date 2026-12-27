@@ -1,6 +1,6 @@
 use crate::download_resolver::{PlainHttp, ResolveError, ResolvedDownload, ResolvedFile};
 use reqwest::{
-    Client, Method, Url,
+    Client, Method, StatusCode, Url,
     header::{HeaderMap, HeaderValue},
 };
 use serde::{
@@ -50,24 +50,25 @@ struct GuestCache {
     #[serde(rename = "createdAt")]
     created_at: u64,
 }
-#[derive(Deserialize, Default)]
-struct Metadata {
-    #[serde(default, rename = "totalPages")]
-    total_pages: usize,
-}
 #[derive(Deserialize)]
 struct Reply {
     status: String,
     #[serde(default)]
     data: Box<serde_json::value::RawValue>,
     #[serde(default)]
-    metadata: Metadata,
+    metadata: serde_json::Value,
+}
+
+impl Reply {
+    fn total_pages(&self) -> u64 {
+        self.metadata["totalPages"].as_u64().unwrap_or(1).max(1)
+    }
 }
 #[derive(Deserialize, Debug)]
 struct Content {
     #[serde(default)]
     id: String,
-    #[serde(rename = "type")]
+    #[serde(default, rename = "type")]
     kind: String,
     name: Option<String>,
     link: Option<String>,
@@ -181,7 +182,7 @@ fn website_token(secret: &str, token: &str, seconds: u64) -> String {
     );
     crate::sha256::hex_digest(raw.as_bytes())
 }
-fn content_url(id: &str, page: usize, password: Option<&str>) -> String {
+fn content_url(id: &str, page: u64, password: Option<&str>) -> String {
     let mut url = format!(
         "https://api.gofile.io/contents/{id}?page={page}&pageSize=1000&sortField=createTime&sortDirection=-1"
     );
@@ -255,6 +256,7 @@ async fn response_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, Gofi
 enum GofileError {
     Unauthorized,
     Network(String),
+    Http(StatusCode),
     RateLimited(Option<Duration>),
     Other(String),
 }
@@ -266,7 +268,10 @@ fn network_error(error: reqwest::Error) -> GofileError {
 impl std::fmt::Display for GofileError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unauthorized => formatter.write_str("GoFile authorization rejected"),
+            Self::Unauthorized => {
+                formatter.write_str("GoFile rejected the account or website token")
+            }
+            Self::Http(status) => write!(formatter, "HTTP {}", status.as_u16()),
             Self::RateLimited(_) => formatter.write_str("GoFile rate limit reached; retry later"),
             Self::Network(message) | Self::Other(message) => formatter.write_str(message),
         }
@@ -277,6 +282,7 @@ impl From<ResolveError> for GofileError {
     fn from(error: ResolveError) -> Self {
         match error {
             ResolveError::Network(message) => Self::Network(message),
+            ResolveError::RateLimited { retry_after, .. } => Self::RateLimited(retry_after),
             other => Self::Other(other.to_string()),
         }
     }
@@ -286,6 +292,7 @@ impl From<GofileError> for ResolveError {
     fn from(error: GofileError) -> Self {
         match error {
             GofileError::Network(message) => Self::Network(message),
+            GofileError::Http(status) => Self::Http(status),
             GofileError::RateLimited(retry_after) => Self::RateLimited {
                 message: GofileError::RateLimited(retry_after).to_string(),
                 retry_after,
@@ -330,44 +337,50 @@ async fn request(
         let status = response.status();
         let retry_after = crate::download_resolver::retry_after(response.headers());
         let bytes = response_bytes(response).await?;
-        let reply = serde_json::from_slice::<Reply>(&bytes);
-        let rate_limited = reply.as_ref().is_ok_and(|r| r.status == "error-rateLimit");
-        if attempt < 2
-            && (rate_limited || matches!(status.as_u16(), 408 | 425 | 429 | 500 | 502 | 503 | 504))
+        let result = decode_reply(status, &bytes, retry_after);
+        // Only guest creation can retry. Repeating content requests deepens rate limits.
+        if method == Method::POST
+            && attempt < 2
+            && result.is_err()
+            && (matches!(result, Err(GofileError::RateLimited(_)))
+                || matches!(status.as_u16(), 408 | 425 | 500 | 502 | 503 | 504))
         {
             tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
             continue;
         }
-        if status.as_u16() == 401 || status.as_u16() == 403 {
-            return Err(GofileError::Unauthorized);
-        }
-        if rate_limited || status.as_u16() == 429 {
-            return Err(GofileError::RateLimited(retry_after));
-        }
-        let reply = reply.map_err(|_| {
-            format!(
-                "GoFile returned an invalid API response (HTTP {})",
-                status.as_u16()
-            )
-        })?;
-        if !status.is_success() || reply.status != "ok" {
-            return Err(api_error(&reply.status));
-        }
-        return Ok(reply);
+        return result;
     }
     Err("GoFile retry limit reached".into())
 }
-fn api_error(status: &str) -> GofileError {
-    match status {
+fn decode_reply(
+    status: StatusCode,
+    bytes: &[u8],
+    retry_after: Option<Duration>,
+) -> Result<Reply, GofileError> {
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(GofileError::RateLimited(retry_after));
+    }
+    let reply = serde_json::from_slice::<Reply>(bytes)
+        .ok()
+        .filter(|reply| !reply.status.trim().is_empty())
+        .ok_or_else(|| match status.as_u16() {
+            401 | 403 => GofileError::Unauthorized,
+            _ if ResolveError::Http(status).is_transient() => GofileError::Http(status),
+            code => format!("GoFile returned an invalid API response (HTTP {code})").into(),
+        })?;
+    if reply.status == "ok" {
+        return Ok(reply);
+    }
+    Err(match reply.status.as_str() {
+        "error-rateLimit" => GofileError::RateLimited(retry_after),
         "error-wrongToken" | "error-notAuthenticated" | "error-badToken" | "error-notPremium" => {
             GofileError::Unauthorized
         }
         "error-notFound" => "GoFile content was not found".into(),
-        "error-passwordRequired" | "error-passwordWrong" => {
-            "GoFile content requires a valid password".into()
-        }
-        _ => "GoFile denied the requested content".into(),
-    }
+        "error-passwordRequired" => "GoFile content requires a password".into(),
+        "error-passwordWrong" => "The GoFile password is incorrect".into(),
+        other => format!("GoFile API returned {other}").into(),
+    })
 }
 
 fn script_url(html: &str) -> Option<String> {
@@ -383,7 +396,18 @@ fn script_url(html: &str) -> Option<String> {
 async fn website_text(client: &Client, url: &str) -> Result<String, GofileError> {
     let mut headers = HeaderMap::new();
     headers.insert("user-agent", HeaderValue::from_static(USER_AGENT));
-    headers.insert("referer", HeaderValue::from_static("https://gofile.io/"));
+    if url == "https://gofile.io/" {
+        headers.insert(
+            "accept",
+            HeaderValue::from_static("text/html,application/xhtml+xml"),
+        );
+    } else {
+        headers.insert(
+            "accept",
+            HeaderValue::from_static("application/javascript, text/javascript, */*;q=0.8"),
+        );
+        headers.insert("referer", HeaderValue::from_static("https://gofile.io/"));
+    }
     // Do not execute script bodies delivered through a cross-origin redirect.
     let response = crate::download_resolver::get(client, url, headers, PlainHttp::Refused).await?;
     let host = response.url().host_str().unwrap_or_default();
@@ -401,11 +425,14 @@ async fn secret(client: &Client) -> Result<String, GofileError> {
     {
         urls.push(url);
     }
-    urls.extend([
-        "https://gofile.io/js/wt.obf.js".into(),
-        "https://gofile.io/dist/js/wt.obf.js".into(),
-    ]);
-    urls.dedup();
+    for url in [
+        "https://gofile.io/js/wt.obf.js",
+        "https://gofile.io/dist/js/wt.obf.js",
+    ] {
+        if !urls.iter().any(|candidate| candidate == url) {
+            urls.push(url.into());
+        }
+    }
     // Keep the first failure: later candidates are fallback paths that usually just 404.
     let mut first_error = None;
     let mut unreachable = false;
@@ -522,8 +549,7 @@ fn folder_files(pages: &[Content]) -> Vec<(String, String)> {
         .filter(|item| {
             item.kind == "file"
                 && item.can_access != Some(false)
-                && item.unavailable_message().is_none()
-                && item.link.is_some()
+                && item.link.as_ref().is_some_and(|link| !link.is_empty())
         })
         .map(|item| {
             (
@@ -578,23 +604,39 @@ async fn fetch_folder_pages(
             return Err(content.gate_message().into());
         }
         pages.push(content);
-        if page >= reply.metadata.total_pages.max(1) {
+        if page >= reply.total_pages() {
             return Ok(pages);
         }
         page += 1;
     }
 }
 
-fn resolve_folder_files(
+async fn resolve_folder_files(
+    client: &Client,
     content: Content,
     siblings: Vec<(String, String)>,
     token: &str,
 ) -> Result<Vec<ResolvedFile>, GofileError> {
+    let unavailable = content.unavailable_message();
     let first = resolved_file(
         content.name.unwrap_or_else(|| "download".into()),
         content.link,
         token,
     )?;
+    // The flags are advisory. A server refusal can confirm them, a network error cannot.
+    let check = crate::download_resolver::head(
+        client,
+        &first.url,
+        first.headers.clone(),
+        PlainHttp::Refused,
+    )
+    .await;
+    if let Err(ResolveError::Http(_)) = &check
+        && let Some(message) = unavailable
+    {
+        return Err(message.into());
+    }
+    check?;
     let mut files = vec![first];
     for (name, link) in siblings {
         if files[0].name.as_deref() == Some(name.as_str()) && files[0].url == link {
@@ -624,7 +666,6 @@ async fn first_file(
     let mut work = vec![Work::Lookup(id.into())];
     let mut folders: Vec<Vec<(String, String)>> = Vec::new();
     let mut visited = HashSet::new();
-    let mut unavailable = None;
     let mut requests = 0;
     while let Some(item) = work.pop() {
         match item {
@@ -642,15 +683,11 @@ async fn first_file(
                 work.extend(pages.into_iter().rev().map(|page| Work::Item(page, folder)));
             }
             Work::Item(content, folder) if content.kind == "file" => {
-                if let Some(message) = content.unavailable_message() {
-                    unavailable.get_or_insert(message);
-                    continue;
-                }
-                if content.link.is_none() {
+                if content.link.as_ref().is_none_or(String::is_empty) {
                     continue;
                 }
                 let siblings = std::mem::take(&mut folders[folder]);
-                return resolve_folder_files(content, siblings, token);
+                return resolve_folder_files(client, content, siblings, token).await;
             }
             Work::Item(content, folder) => {
                 if content.kind != "folder" {
@@ -663,18 +700,16 @@ async fn first_file(
                     if child.can_access == Some(false) {
                         continue;
                     }
-                    work.push(if child.kind == "folder" {
-                        Work::Lookup(child.id)
-                    } else {
-                        Work::Item(child, folder)
-                    });
+                    match child.kind.as_str() {
+                        "folder" => work.push(Work::Lookup(child.id)),
+                        "file" => work.push(Work::Item(child, folder)),
+                        _ => {}
+                    }
                 }
             }
         }
     }
-    Err(unavailable
-        .unwrap_or("GoFile folder has no accessible file links")
-        .into())
+    Err("GoFile folder has no accessible file links".into())
 }
 async fn session_credentials(
     client: &Client,
@@ -701,7 +736,8 @@ async fn session_credentials(
         .as_ref()
         .map(|(secret, _)| secret.clone())
         .ok_or("GoFile website token is unavailable")?;
-    if state.token.is_none() {
+    // A failed refresh can leave the rejected token on disk, even for later callers.
+    if state.generation == 0 && state.token.is_none() {
         state.token = load_token().await;
     }
     if state.token.is_none() {
@@ -727,25 +763,14 @@ async fn official(
     password: Option<&str>,
 ) -> Result<Vec<ResolvedFile>, GofileError> {
     let (token, current_secret, generation) = session_credentials(client, None).await?;
-    let files = match first_file(client, id, &token, &current_secret, password).await {
+    match first_file(client, id, &token, &current_secret, password).await {
         Err(GofileError::Unauthorized) => {
             let (fresh_token, fresh_secret, _) =
                 session_credentials(client, Some(generation)).await?;
             first_file(client, id, &fresh_token, &fresh_secret, password).await
         }
         result => result,
-    }?;
-    let first = files
-        .first()
-        .ok_or("GoFile folder has no accessible file links")?;
-    crate::download_resolver::head(
-        client,
-        &first.url,
-        first.headers.clone(),
-        PlainHttp::Refused,
-    )
-    .await?;
-    Ok(files)
+    }
 }
 
 async fn probe_alternate_cdn(client: &Client, id: &str) -> Option<String> {
@@ -754,16 +779,13 @@ async fn probe_alternate_cdn(client: &Client, id: &str) -> Option<String> {
     headers.insert("user-agent", HeaderValue::from_static(USER_AGENT));
     headers.insert("accept", HeaderValue::from_static("*/*"));
     headers.insert("range", HeaderValue::from_static("bytes=0-0"));
-    let response = client
-        .get(&url)
-        .headers(headers)
-        .timeout(ALTERNATE_CDN_PROBE_TIMEOUT)
-        .send()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
+    let response = tokio::time::timeout(
+        ALTERNATE_CDN_PROBE_TIMEOUT,
+        crate::download_resolver::get(client, &url, headers, PlainHttp::Refused),
+    )
+    .await
+    .ok()?
+    .ok()?;
     let content_type = response
         .headers()
         .get("content-type")
@@ -847,6 +869,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn api_status_precedes_http_errors() {
+        for (status, message) in [
+            ("error-passwordWrong", "The GoFile password is incorrect"),
+            ("error-notFound", "GoFile content was not found"),
+            ("error-new", "GoFile API returned error-new"),
+        ] {
+            let body = format!(r#"{{"status":"{status}","metadata":null}}"#);
+            assert!(matches!(
+                decode_reply(StatusCode::UNAUTHORIZED, body.as_bytes(), None),
+                Err(GofileError::Other(reason)) if reason == message
+            ));
+        }
+        assert!(matches!(
+            decode_reply(StatusCode::FORBIDDEN, b"<html>", None),
+            Err(GofileError::Unauthorized)
+        ));
+        assert!(matches!(
+            decode_reply(StatusCode::OK, br#"{"status":"error-wrongToken"}"#, None),
+            Err(GofileError::Unauthorized)
+        ));
+        for code in [408, 425, 503, 599] {
+            let status = StatusCode::from_u16(code).unwrap();
+            let Err(error) = decode_reply(status, b"<html>", None) else {
+                panic!("unexpected success for HTTP {code}");
+            };
+            let error = ResolveError::from(error);
+            assert!(matches!(error, ResolveError::Http(actual) if actual == status));
+            assert!(error.is_transient());
+        }
+    }
+
+    #[test]
     fn network_failures_stay_network_errors() {
         let offline = ResolveError::from(GofileError::Network("GoFile network: offline".into()));
         assert!(matches!(offline, ResolveError::Network(_)));
@@ -913,7 +967,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["z", "a"]
         );
-        assert_eq!(reply.metadata.total_pages, 2);
+        assert_eq!(reply.total_pages(), 2);
     }
 
     #[test]
@@ -941,6 +995,7 @@ mod tests {
             folder_files(&pages),
             vec![
                 ("g.part2.rar".to_owned(), link("g.part2.rar")),
+                ("cold.rar".to_owned(), link("cold.rar")),
                 ("g.part1.rar".to_owned(), link("g.part1.rar")),
             ]
         );
@@ -994,7 +1049,7 @@ mod tests {
     }
 
     #[test]
-    fn frozen_and_overloaded_files_are_reported_instead_of_downloaded() {
+    fn availability_hints() {
         let file = |flags: &str| -> Content {
             serde_json::from_str(&format!(
                 r#"{{"id":"f","type":"file","name":"game.zip","link":"https://store1.gofile.io/download/web/f/game.zip"{flags}}}"#
@@ -1016,7 +1071,7 @@ mod tests {
         let reply: Reply = serde_json::from_str(r#"{"status":"ok","data":{"canAccess":true,"id":"1e5a5690-0000-4000-8000-000000000000","type":"file","name":"game.zip","code":"AbCdEf","size":1024,"servers":["store-na-phx-1"],"link":"https://store-na-phx-1.gofile.io/download/web/1e5a5690-0000-4000-8000-000000000000/game.zip","noAds":true},"metadata":{}}"#).unwrap();
         let content: Content = serde_json::from_str(reply.data.get()).unwrap();
         assert_eq!(content.kind, "file");
-        assert_eq!(reply.metadata.total_pages, 0);
+        assert_eq!(reply.total_pages(), 1);
         let value = serde_json::json!({"name": content.name, "link": content.link, "canAccess": content.can_access});
         let files = crate::download_resolver::gofile_files(&value).unwrap();
         assert_eq!(files[0].0, "game.zip");
