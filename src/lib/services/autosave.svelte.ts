@@ -111,7 +111,7 @@ export function createDraftAutosave<T>({
       if (baseline === null || currentSnapshot === failedSnapshot) return null;
       if (problem !== null) {
         clearNotice();
-        if (dirty) showToast(t("Impostazioni non salvate. {0}", undefined, [problem]), "error", { persistent: true });
+        if (dirty) showToast(t("Impostazioni non salvate. {0}", undefined, [problem]), "error");
         return null;
       }
       const draft = capture();
@@ -138,7 +138,7 @@ export function createDraftAutosave<T>({
     reportInvalid() {
       if (!dirty || problem === null) return;
       clearNotice();
-      notice = showToast(problem, "error", { persistent: true });
+      notice = showToast(problem, "error");
     },
     saveNow() {
       const draft = capture();

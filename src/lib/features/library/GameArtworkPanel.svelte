@@ -15,6 +15,7 @@
   import Button from "../../components/ui/Button.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import SteamGridDbPicker from "./SteamGridDbPicker.svelte";
   import { refreshSteamImages } from "../../services/steam-details";
   import { loadSteamDetails } from "../../stores/steam-details";
@@ -25,6 +26,7 @@
   let iconUrl = $state<string | null>(null);
   let bannerUrl = $state<string | null>(null);
   let loading = $state(true);
+  let loadError = $state<string | null>(null);
   let pending = $state(false);
   let refreshingImages = $state(false);
   let pickerOpen = $state(false);
@@ -60,6 +62,7 @@
     const banner = acquireGameArtwork(id, "banner");
     releaseArtwork = () => { icon.release(); banner.release(); };
     loading = true;
+    loadError = null;
     try {
       const [iconResult, bannerResult] = await Promise.all([icon.ready, banner.ready]);
       if (destroyed || request !== requestId) return;
@@ -67,7 +70,8 @@
       bannerUrl = bannerResult;
     } catch (cause) {
       if (!destroyed && id === artworkGameId && request === requestId) {
-        retryId = showToast(toMessage(cause), "error", { persistent: true, onRetry: () => void load(id) });
+        loadError = toMessage(cause);
+        retryId = showToast(loadError, "error", { onRetry: () => void load(id) });
       }
     } finally {
       if (!destroyed && request === requestId) loading = false;
@@ -83,7 +87,7 @@
         else await setGameBanner(game.id, path);
       });
     } catch (cause) {
-      if (!destroyed) showToast(toMessage(cause), "error", { persistent: true });
+      if (!destroyed) showToast(toMessage(cause), "error");
     }
   }
 
@@ -118,7 +122,7 @@
       await action();
       if (!destroyed) showToast(success, "success");
     } catch (cause) {
-      if (!destroyed) showToast(toMessage(cause), "error", { persistent: true });
+      if (!destroyed) showToast(toMessage(cause), "error");
     } finally {
       if (!destroyed) pending = false;
     }
@@ -126,7 +130,9 @@
 </script>
 
 <Panel title={t("Personalizzazione", $language)}>
-  <p class="text-sm text-legio-fg-muted">{t("Scegli le immagini usate per questo gioco. I file vengono copiati nei dati di Legio.", $language)}</p>
+  <RetryLine failed={loadError !== null} message={t("Impossibile caricare le immagini", $language)} detail={loadError} onRetry={() => void load()} class="text-sm text-legio-fg-muted">
+    <p>{t("Scegli le immagini usate per questo gioco. I file vengono copiati nei dati di Legio.", $language)}</p>
+  </RetryLine>
   <div class="flex flex-wrap items-center gap-3">
     <Button label={t("Aggiorna immagini", $language)} variant="secondary" disabled={pending || game.steamAppId === null} onClick={() => void refreshImages()}><RefreshIcon spinning={refreshingImages} /></Button>
     <p class="text-xs text-legio-fg-muted">{t("Riscarica le immagini Steam senza modificare quelle personalizzate.", $language)}</p>

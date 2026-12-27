@@ -18,6 +18,7 @@
   import SelectField from "../../components/ui/SelectField.svelte";
   import SegmentedControl from "../../components/ui/SegmentedControl.svelte";
   import Spinner from "../../components/ui/Spinner.svelte";
+  import StateBlock from "../../components/ui/StateBlock.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import ModConfigEntry from "./ModConfigEntry.svelte";
   import { showModdingFailure } from "./modding-feedback";
@@ -250,7 +251,7 @@
       <div class="flex items-center gap-3 p-3 text-sm text-legio-fg" role="status"><Spinner />{t("Caricamento...", $language)}</div>
     {:else if !listFailed && files.length === 0}
       <p class="p-3 text-sm text-legio-fg-muted">{t("Nessun file di configurazione.", $language)}</p>
-    {:else if filtered.length === 0}
+    {:else if files.length > 0 && filtered.length === 0}
       <p class="p-3 text-sm text-legio-fg-muted">{t("Nessun file corrisponde al filtro.", $language)}</p>
     {:else}
       <ul class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
@@ -288,6 +289,8 @@
           description={t("Avvia il gioco con questo profilo per generare i file di configurazione delle mod.", $language)}
         />
       </div>
+    {:else if listFailed && files.length === 0}
+      <div class="p-4"><StateBlock status="error" errorMessage={t("Impossibile leggere i file di configurazione.", $language)} onRetry={() => void loadFiles(selectedPath === null)} /></div>
     {:else if selectedPath === null || pathParts === null}
       <div class="flex flex-1 items-center justify-center p-6 text-sm text-legio-fg-muted">{t("Seleziona un file da modificare.", $language)}</div>
     {:else}
@@ -373,6 +376,9 @@
             </div>
           </div>
         {/if}
+      {:else}
+        {@const path = selectedPath}
+        <div class="p-4"><StateBlock status="error" errorMessage={t("Impossibile aprire il file di configurazione.", $language)} onRetry={() => void openFile(path)} /></div>
       {/if}
     {/if}
   </section>

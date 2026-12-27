@@ -381,14 +381,14 @@ impl GameLaunchManager {
         // Recovering an interrupted transfer can move the game, so it runs before the game is read.
         self.require_idle(&game_id)?;
         crate::game_transfer::ensure_launchable(&database, &game_id)?;
-        let game = database.game(&game_id)?;
+        let mut game = database.game(&game_id)?;
         let profile = database
             .launch_profile(&game_id, profile_id.as_deref())?
             .map(|profile| profile.overrides);
         let plan = strategy::plan_launch(
             &app,
             &database,
-            &game,
+            &mut game,
             profile.as_ref(),
             confirm_account_switch,
             runners,

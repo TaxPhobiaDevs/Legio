@@ -12,7 +12,7 @@ const { load } = createModuleLoader({
     export const openDataFolder = async () => backend.openFolder();
     export const restoreDatabaseBackup = async fileName => backend.restore(fileName);
     export const resetLocalDatabase = async () => backend.reset();
-    export const restartApp = async () => { backend.restarts++; };
+    export const restartApp = async () => { backend.restarts++; await backend.restart(); };
   `),
 });
 const backend = globalThis.databaseRecoveryBackend = { failure: null, restarts: 0 };
@@ -34,8 +34,9 @@ function resetBackend() {
     openFolder: async () => {},
     restore: async () => {},
     reset: async () => {},
+    restart: async () => {},
   });
-  recovery.databaseRecovery.set({ backups: [], backupsLoaded: false, backupsUnavailable: false, selected: "", pending: null });
+  recovery.databaseRecovery.set({ backups: [], backupsLoaded: false, backupsUnavailable: false, selected: "", pending: null, restartFailed: false });
 }
 
 test("the failure is exposed and the newest backup is selected", async () => {
@@ -63,6 +64,21 @@ test("a failed reset shows the error, keeps the app running and allows a retry",
   await recovery.startWithNewDatabase();
   assert.equal(backend.restarts, 1);
   assert.equal(latestNotice().tone, "success");
+});
+
+test("a failed restart can run again without replacing the database twice", async () => {
+  resetBackend();
+  let resets = 0;
+  backend.reset = async () => { resets++; };
+  backend.restart = async () => { throw "restart refused"; };
+  await recovery.startWithNewDatabase();
+  assert.equal(get(recovery.databaseRecovery).restartFailed, true);
+  await recovery.startWithNewDatabase();
+  assert.equal(resets, 1);
+  backend.restart = async () => {};
+  await recovery.restartRecoveredApp();
+  assert.equal(get(recovery.databaseRecovery).restartFailed, false);
+  assert.deepEqual([resets, backend.restarts], [1, 2]);
 });
 
 test("a second action is ignored while one is running", async () => {

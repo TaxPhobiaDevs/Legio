@@ -11,7 +11,7 @@ export function createDialogAction(): { readonly pending: boolean; run: (task: (
       await task();
       return true;
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
       return false;
     } finally {
       pending = false;

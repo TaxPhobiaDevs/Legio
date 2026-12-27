@@ -14,7 +14,7 @@
   import { defaultSettings, settings, updateSettings } from "../../stores/settings";
   import { openReleaseNotes } from "../../stores/update-notes";
   import { toMessage } from "../../utils/errors";
-  import { checkForAppUpdate, installAppUpdate, updateState } from "../../services/app-updater";
+  import { checkForAppUpdate, installAppUpdate, restartUpdatedApp, updateState } from "../../services/app-updater";
 
   const behaviors: { key: keyof Settings; label: string }[] = $derived([
     { key: "closeToTray", label: t("Riduci nell'area di notifica alla chiusura", $language) },
@@ -82,8 +82,10 @@
         {#if $updateState.notes !== null}
           <Button label={t("Cosa c'è di nuovo", $language)} variant="secondary" onClick={() => openReleaseNotes({ version: $updateState.version ?? "", notes: $updateState.notes ?? "" })} />
         {/if}
-        {#if !$updateState.aur}
-          <Button label={$updateState.installing ? t("Installazione...", $language) : t("Installa e riavvia", $language)} disabled={$updateState.installing} onClick={() => { if ($updateState.version) void installAppUpdate($updateState.version); }} />
+        {#if $updateState.restartRequired}
+          <Button label={t("Riavvia Legio", $language)} class="min-w-40" onClick={() => void restartUpdatedApp()} />
+        {:else if !$updateState.aur}
+          <Button label={$updateState.installing ? t("Installazione...", $language) : t("Installa e riavvia", $language)} class="min-w-40" disabled={$updateState.installing} onClick={() => { if ($updateState.version) void installAppUpdate($updateState.version); }} />
         {/if}
       {/if}
     </div>

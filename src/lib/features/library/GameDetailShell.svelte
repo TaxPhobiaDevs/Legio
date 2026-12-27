@@ -28,6 +28,7 @@
     customBannerUrl = null,
     customIconUrl = null,
     thunderstoreCommunity = null,
+    notices,
     actions,
     sidebar,
   }: {
@@ -39,6 +40,8 @@
     customBannerUrl?: string | null;
     customIconUrl?: string | null;
     thunderstoreCommunity?: string | null;
+    // Shown in the top padding of the hero, over the artwork.
+    notices?: Snippet;
     actions: Snippet;
     sidebar?: Snippet;
   } = $props();
@@ -97,9 +100,12 @@
     {#if details !== null && customBannerUrl === null}
       <button type="button" class="absolute inset-0 z-0 cursor-zoom-in" aria-label={t("Ingrandisci copertina", $language)} onclick={() => (artworkOpen = true)}></button>
     {/if}
-    <div class="pointer-events-none relative z-10 flex flex-wrap items-end justify-between gap-4 p-4">
-      <div class="pointer-events-auto flex min-w-0 max-w-full items-end justify-start gap-2">
-        {@render actions()}
+    <div class="pointer-events-none absolute inset-x-2 top-2 z-10 flex gap-2 *:pointer-events-auto">{@render notices?.()}</div>
+    <div class="pointer-events-none relative z-10 flex flex-wrap items-end justify-between gap-4 p-4 pt-14">
+      <div class="pointer-events-auto flex min-w-0 max-w-full flex-col gap-2">
+        <div class="flex min-w-0 max-w-full items-end justify-start gap-2">
+          {@render actions()}
+        </div>
       </div>
       <h2 class="pointer-events-none flex min-h-12 min-w-0 max-w-full flex-1 basis-48 [overflow-wrap:anywhere] {artworkKey === null ? '' : 'h-30'} items-end justify-end text-2xl font-semibold leading-tight text-white">
         {#if customIconUrl !== null}

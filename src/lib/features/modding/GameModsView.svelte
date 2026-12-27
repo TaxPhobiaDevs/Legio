@@ -6,6 +6,7 @@
   import EmptyState from "../../components/ui/EmptyState.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import SegmentedControl from "../../components/ui/SegmentedControl.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
@@ -169,6 +170,8 @@
   <div class="flex h-full flex-col gap-4 overflow-y-auto">
     {#if $moddableGames.status === "loading" || $moddableGames.status === "idle"}
       <StateBlock status="loading" loadingMessage={t("Caricamento...", $language)} />
+    {:else if $moddableGames.status === "error"}
+      <StateBlock status="error" errorMessage={t("Impossibile caricare i giochi con supporto alle mod.", $language)} onRetry={() => void moddableGames.reload()} />
     {:else}
       <EmptyState icon="mods" title={t("Il gioco non è più disponibile.", $language)} />
     {/if}
@@ -199,8 +202,8 @@
       />
     {:else}
 
-      <!-- One line whatever the state, so the list below never moves; long notes truncate. -->
-      <div class="flex shrink-0 items-center gap-4 rounded-panel legio-glass p-2">
+      <!-- A failure takes the place of the game name, so the bar and the list below never move; long notes truncate. -->
+      <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 md:flex-nowrap rounded-panel legio-glass p-2">
         {#if profile !== null && ecosystemGameId !== null}
           <SegmentedControl
             name="mod-tabs"
@@ -229,14 +232,16 @@
           {@const target = profile}
           <Button size="sm" variant="secondary" label={t("Installa BepInEx", $language)} disabled={running || installing} onClick={() => void controller.installBepInEx(target.id)} />
         {/if}
-        <div class="ms-auto flex min-w-0 items-center gap-3 ps-2 text-sm text-legio-fg-muted">
+        <div class="flex min-w-0 flex-1 basis-60 items-center justify-end gap-3 ps-2 text-sm text-legio-fg-muted">
           {#if profile !== null && controller.profileSize !== null}
             <span class="inline-flex shrink-0 items-center gap-1.5 tabular-nums" title={t("Spazio occupato dal profilo", $language)}>
               <Icon name="folder" />
               {formatBytes(controller.profileSize, $language)}
             </span>
           {/if}
-          <span class="min-w-0 truncate">{t("Thunderstore: {0}", $language, [game.displayName ?? game.name])}</span>
+          <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)} class="min-w-0 flex-1">
+            <p class="truncate text-end">{t("Thunderstore: {0}", $language, [game.displayName ?? game.name])}</p>
+          </ResourceRetry>
           {#if game.canChooseEcosystem}
             <IconButton size="inline-md" label={t("Cambia gioco Thunderstore", $language)} title={t("Cambia gioco Thunderstore", $language)} disabled={running} onClick={() => (controller.bindingOpen = true)}>
               <Icon name="pencil" />
@@ -246,8 +251,8 @@
       </div>
 
       {#if profile === null}
-        <StateBlock status={$profiles.status} loadingMessage={t("Caricamento dei profili...", $language)} />
-        {#if $profiles.status !== "loading" && $profiles.status !== "idle"}
+        <StateBlock status={$profiles.status} loadingMessage={t("Caricamento dei profili...", $language)} errorMessage={t("Impossibile caricare i profili mod.", $language)} onRetry={() => void profiles.reload()} />
+        {#if $profiles.status === "ready" || $profiles.status === "empty"}
           <EmptyState
             icon="mods"
             title={t("Nessun profilo", $language)}

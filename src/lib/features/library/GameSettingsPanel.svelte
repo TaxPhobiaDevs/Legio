@@ -85,7 +85,7 @@
       if ("overrides" in draft) cache.overrides = await saveGameCompatibilityOverrides(game.id, toOverrides(draft));
       else cache.native = await saveNativeLaunchConfig(game.id, toNativeConfig(draft));
     },
-    onError: (error) => showToast(toMessage(error), "error", { persistent: true }),
+    onError: (error) => showToast(toMessage(error), "error"),
   });
 
   function toOverrides(values: ReturnType<typeof compatibilityDraft>): GameCompatibilityOverrides {
@@ -199,7 +199,7 @@
       const path = await pickGameDirectory(overrides.prefixPath, t("Seleziona la cartella del prefix", $language));
       if (path !== null) setOverride("prefixPath", path);
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     }
   }
 

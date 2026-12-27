@@ -9,6 +9,7 @@
   import Button from "../../components/ui/Button.svelte";
   import SettingsGroup from "../../components/ui/SettingsGroup.svelte";
   import TextField from "../../components/ui/TextField.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   const KEY_PAGE = "https://www.steamgriddb.com/profile/preferences/api";
 
@@ -16,6 +17,7 @@
   let replacing = $state(false);
   let input = $state("");
   let busy = $state(false);
+  let statusError = $state<string | null>(null);
   let destroyed = false;
 
   const editing = $derived(isSet === false || replacing);
@@ -26,13 +28,15 @@
   });
 
   async function refresh(): Promise<void> {
+    statusError = null;
     try {
       const value = await hasSteamGridDbKey();
       if (!destroyed) isSet = value;
     } catch (cause) {
       if (!destroyed) {
         isSet = false;
-        showToast(t("Impossibile leggere lo stato della chiave SteamGridDB.", $language), "error", { detail: toMessage(cause), onRetry: () => void refresh() });
+        statusError = toMessage(cause);
+        showToast(t("Impossibile leggere lo stato della chiave SteamGridDB.", $language), "error", { detail: statusError, onRetry: () => void refresh() });
       }
     }
   }
@@ -54,6 +58,7 @@
     input = "";
     replacing = false;
     isSet = true;
+    statusError = null;
   });
 
   const remove = () => run(async () => {
@@ -65,7 +70,9 @@
 </script>
 
 <SettingsGroup icon="link" title="SteamGridDB">
-  <p class="text-xs text-legio-fg-subtle">{t("Con una chiave API di SteamGridDB puoi scegliere copertine, hero e icone dalla scheda Personalizzazione di un gioco. La chiave resta nel portachiavi del sistema.", $language)}</p>
+  <RetryLine failed={statusError !== null} message={t("Impossibile leggere lo stato della chiave SteamGridDB.", $language)} detail={statusError} onRetry={() => void refresh()} class="text-xs text-legio-fg-subtle">
+    <p>{t("Con una chiave API di SteamGridDB puoi scegliere copertine, hero e icone dalla scheda Personalizzazione di un gioco. La chiave resta nel portachiavi del sistema.", $language)}</p>
+  </RetryLine>
   {#if isSet === null}
     <p class="text-sm text-legio-fg-muted" role="status">{t("Caricamento...", $language)}</p>
   {:else if editing}

@@ -11,6 +11,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Dialog from "../../components/ui/Dialog.svelte";
   import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   let { game }: { game: Game } = $props();
   let hoursDraft = $state<string | null>(null);
@@ -47,7 +48,7 @@
       minutesDraft = null;
       editorOpen = false;
       showToast(t("Tempo di gioco aggiornato.", $language), "success");
-    } catch (cause) { showToast(toMessage(cause), "error", { persistent: true }); }
+    } catch (cause) { showToast(toMessage(cause), "error"); }
     finally { pending = false; }
   }
 </script>
@@ -55,7 +56,9 @@
 <Panel title={t("Modifica tempo di gioco", $language)}>
   <Callout tone="warning" message={t("Impostazione avanzata: sostituisce il totale locale di Legio. Non modifica Steam né la cronologia delle sessioni.", $language)} />
   {#if running}<p class="text-sm text-legio-fg-muted">{t("Chiudi il gioco prima di modificare il tempo di gioco.", $language)}</p>{/if}
-  <div><Button label={t("Imposta tempo di gioco", $language)} variant="danger-soft" disabled={pending || running || summary === undefined} onClick={openEditor} /></div>
+  <RetryLine failed={summary === undefined && $playtime.status === "error"} message={t("Impossibile leggere il tempo di gioco.", $language)} detail={$playtime.error} onRetry={() => void playtime.reload()} class="text-sm text-legio-fg-muted">
+    <Button label={t("Imposta tempo di gioco", $language)} variant="danger-soft" disabled={pending || running || summary === undefined} onClick={openEditor} />
+  </RetryLine>
 </Panel>
 
 <Dialog open={editorOpen} title={t("Modifica tempo di gioco", $language)} onClose={() => (editorOpen = false)}>

@@ -84,9 +84,9 @@ mod windows_observers {
         ICoreWebView2Environment5, ICoreWebView2ProcessFailedEventArgs2,
     };
     use webview2_com::{BrowserProcessExitedEventHandler, ProcessFailedEventHandler, take_pwstr};
-    use windows::core::{Interface, PWSTR};
+    use windows_core::{Interface, PWSTR};
 
-    fn record_error(log: &ApplicationLog, stage: &'static str, error: &windows::core::Error) {
+    fn record_error(log: &ApplicationLog, stage: &'static str, error: &windows_core::Error) {
         log.record(
             "error",
             "webview_diagnostics_error",

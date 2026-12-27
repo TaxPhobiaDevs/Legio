@@ -110,7 +110,7 @@
       showToast(t("Immagine salvata.", $language), "success");
       onClose();
     } catch (cause) {
-      if (!destroyed) showToast(toMessage(cause), "error", { persistent: true });
+      if (!destroyed) showToast(toMessage(cause), "error");
     } finally {
       if (!destroyed) applying = false;
     }

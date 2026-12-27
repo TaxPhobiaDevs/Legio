@@ -23,6 +23,7 @@
   import SelectField from "../../components/ui/SelectField.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import LinuxPerformanceFields from "./LinuxPerformanceFields.svelte";
   import {
     copyName,
@@ -54,10 +55,17 @@
   let mangohudAvailable = $state(false);
   let gamescopeAvailable = $state(false);
 
+  let runnersFailed = $state(false);
+  let disposed = false;
+
   onMount(() => {
-    let disposed = false;
     if ($launchProfiles.status === "idle") void launchProfiles.load();
-    if (!compatibilityGame) return;
+    if (compatibilityGame) loadRunners();
+    return () => { disposed = true; };
+  });
+
+  function loadRunners(): void {
+    runnersFailed = false;
     void Promise.all([listCompatibilityRunners(), getGameCompatibilityOverrides(game.id), getCompatibilityDefaults()])
       .then(([discovery, overrides, defaults]) => {
         if (disposed) return;
@@ -68,10 +76,11 @@
         inheritedRunner = overrides.runnerPath ?? defaults.runnerPath ?? discovery.runners[0]?.path ?? "";
       })
       .catch((cause) => {
-        if (!disposed) showToast(toMessage(cause), "warning", { persistent: true });
+        if (disposed) return;
+        runnersFailed = true;
+        showToast(toMessage(cause), "warning");
       });
-    return () => { disposed = true; };
-  });
+  }
 
   const runnerOptions = $derived(buildRunnerOptions(runners, draft.runnerPath));
   const atLimit = $derived(profiles.length >= maxProfilesPerGame);
@@ -97,7 +106,7 @@
       else await saveLaunchProfile(editing, draft.name, overrides);
       editing = null;
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       saving = false;
     }
@@ -107,7 +116,7 @@
     try {
       await copyLaunchProfile(profile.id, copyName(profile.name, profiles));
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     }
   }
 
@@ -119,7 +128,7 @@
       if (editing === removeTarget.id) editing = null;
       removeTarget = null;
     } catch (cause) {
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
       removeTarget = null;
     } finally {
       removing = false;
@@ -144,7 +153,9 @@
 
   {#if editing === null}
     {#if profiles.length === 0}
-      <p class="text-sm text-legio-fg-muted">{t("Nessun profilo. Il gioco si avvia con le sue impostazioni.", $language)}</p>
+      <RetryLine failed={$launchProfiles.status === "error"} message={t("Impossibile caricare i profili di avvio.", $language)} detail={$launchProfiles.error} onRetry={() => void launchProfiles.reload()} class="text-sm text-legio-fg-muted">
+        <p>{t("Nessun profilo. Il gioco si avvia con le sue impostazioni.", $language)}</p>
+      </RetryLine>
     {:else}
       <ul class="flex flex-col gap-2">
         {#each profiles as profile (profile.id)}
@@ -179,11 +190,13 @@
       {/if}
 
       {#if compatibilityGame}
+        <RetryLine failed={runnersFailed} message={t("Impossibile leggere i runner disponibili.", $language)} onRetry={loadRunners} class="text-sm text-legio-fg-muted">
         <div class="flex flex-col gap-2">
           <Toggle label={t("Personalizza la versione Proton", $language)} checked={draft.runnerOverridden} disabled={saving} onChange={toggleRunner} />
           <SelectField id="launch-profile-runner" label={t("Runner di compatibilità", $language)} value={draft.runnerPath} options={runnerOptions} disabled={saving || !draft.runnerOverridden}
             onChange={(value) => (draft.runnerPath = value)} />
         </div>
+        </RetryLine>
         <div class="flex flex-col gap-2">
           <Toggle label={t("Personalizza le prestazioni", $language)} checked={draft.performanceOverridden} disabled={saving} onChange={(enabled) => (draft.performanceOverridden = enabled)} />
           <LinuxPerformanceFields value={draft.performance} {gameModeAvailable} {mangohudAvailable} {gamescopeAvailable} idPrefix="launch-profile" disabled={saving || !draft.performanceOverridden} onChange={(value) => (draft.performance = value)} />

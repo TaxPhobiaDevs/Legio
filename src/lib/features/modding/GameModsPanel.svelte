@@ -3,7 +3,9 @@
   import { t, language } from "../../i18n";
   import Button from "../../components/ui/Button.svelte";
   import Panel from "../../components/ui/Panel.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { launchStateByGame } from "../../stores/launch";
   import {
     busyProfiles,
@@ -38,6 +40,7 @@
   const profile = $derived(activeProfile(game, $profiles.data));
   const mods = $derived(profile === null ? null : profileMods(profile.id));
   const modCount = $derived($mods?.data.length ?? 0);
+  const modsFailed = $derived($mods?.status === "error" && modCount === 0);
   const running = $derived(($launchStateByGame.get(gameId)?.status ?? "idle") !== "idle");
   const launchStatus = $derived(modLaunchStatus(gameId));
   const busy = $derived(profile !== null && $busyProfiles.has(profile.id));
@@ -90,25 +93,34 @@
     {/snippet}
     <div class="flex flex-col gap-3">
       {#if bound}
-        {#key revision}
-          <SelectField
-            id="detail-mod-profile"
-            label={t("Profilo attivo", $language)}
-            value={profile?.id ?? vanillaProfileValue}
-            options={profileOptions($profiles.data, $language)}
-            disabled={running || pending || busy}
-            onChange={(value) => void change(value)}
-          />
-        {/key}
-        <p class="text-sm text-legio-fg-muted">
-          {#if profile === null}
-            {t("Il gioco si avvia senza mod.", $language)}
-          {:else if modCount === 1}
-            {t("1 mod in questo profilo.", $language)}
-          {:else}
-            {t("{0} mod in questo profilo.", $language, [modCount])}
-          {/if}
-        </p>
+        <RetryLine failed={$profiles.status === "error" && $profiles.data.length === 0} message={t("Impossibile caricare i profili mod.", $language)} detail={$profiles.error}
+          onRetry={() => void profiles.reload()} class="text-sm text-legio-fg-muted">
+          <div class="flex flex-col gap-3">
+            {#key revision}
+              <SelectField
+                id="detail-mod-profile"
+                label={t("Profilo attivo", $language)}
+                value={profile?.id ?? vanillaProfileValue}
+                options={profileOptions($profiles.data, $language)}
+                disabled={running || pending || busy}
+                onChange={(value) => void change(value)}
+              />
+            {/key}
+            <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)}>
+              <RetryLine failed={modsFailed} message={t("Impossibile caricare le mod del profilo.", $language)} detail={$mods?.error} onRetry={() => void mods?.reload()}>
+                <p>
+                  {#if profile === null}
+                    {t("Il gioco si avvia senza mod.", $language)}
+                  {:else if modCount === 1}
+                    {t("1 mod in questo profilo.", $language)}
+                  {:else}
+                    {t("{0} mod in questo profilo.", $language, [modCount])}
+                  {/if}
+                </p>
+              </RetryLine>
+            </ResourceRetry>
+          </div>
+        </RetryLine>
       {:else}
         <p class="text-sm text-legio-fg-muted">
           {t("Mod disponibili su Thunderstore per {0}. Apri il gestore per creare il primo profilo.", $language, [game.displayName ?? game.name])}

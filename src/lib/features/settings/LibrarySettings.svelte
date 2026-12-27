@@ -29,9 +29,11 @@
   import CopyButton from "../../components/ui/CopyButton.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/ui/Icon.svelte";
+  import ResourceRetry from "../../components/ui/ResourceRetry.svelte";
   import { formatLibraryDetails } from "../library/library-details";
   import { sortLabel } from "../library/library-labels";
   import { defaultDescending } from "../library/library-organize";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import LibraryUsageBar from "./LibraryUsageBar.svelte";
   import RemoveLibraryDialog from "./RemoveLibraryDialog.svelte";
 
@@ -89,7 +91,11 @@
 </script>
 
 <SettingsGroup icon="library" title={t("Librerie dei giochi", $language)}>
-  <p class="text-sm text-legio-fg-muted">{t("Le librerie sono le cartelle in cui Legio installa i giochi; a ogni download scegli quella da usare. Aggiungendo una cartella, Legio crea al suo interno la sottocartella Legio. Se la cartella contiene già un catalogo library.ldf, i suoi giochi vengono importati.", $language)}</p>
+  <RetryLine failed={$gameLibraries.status === "error" && $gameLibraries.data.length === 0} message={t("Impossibile caricare le librerie dei giochi.", $language)} detail={$gameLibraries.error} onRetry={() => void gameLibraries.reload()} class="text-sm text-legio-fg-muted">
+    <ResourceRetry resource={libraryUsage} message={t("Impossibile leggere lo spazio occupato dalle librerie.", $language)}>
+      <p>{t("Le librerie sono le cartelle in cui Legio installa i giochi; a ogni download scegli quella da usare. Aggiungendo una cartella, Legio crea al suo interno la sottocartella Legio. Se la cartella contiene già un catalogo library.ldf, i suoi giochi vengono importati.", $language)}</p>
+    </ResourceRetry>
+  </RetryLine>
   {#each $gameLibraries.data as library (library.id)}
     {@const usage = $libraryUsage.data.find(entry => entry.libraryId === library.id)}
     <div class="flex flex-col gap-2 rounded-control bg-legio-fill p-3">
@@ -167,7 +173,9 @@
 
 <SettingsGroup icon="hidden" title={t("Giochi Steam nascosti", $language)}>
   {#if $hiddenSteamGames.data.length === 0}
-    <p class="text-sm text-legio-fg-muted">{t("Nessun gioco Steam nascosto.", $language)}</p>
+    <RetryLine failed={$hiddenSteamGames.status === "error"} message={t("Impossibile leggere i giochi Steam nascosti.", $language)} detail={$hiddenSteamGames.error} onRetry={() => void hiddenSteamGames.load()} class="text-sm text-legio-fg-muted">
+      <p>{t("Nessun gioco Steam nascosto.", $language)}</p>
+    </RetryLine>
   {:else}
     {#each $hiddenSteamGames.data as game (game.id)}
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-control bg-legio-fill p-3">

@@ -11,6 +11,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/ui/Icon.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   let { open, title, confirmLabel, excludeId = null, requiredBytes = null, onSelect, onClose }: {
     open: boolean;
@@ -58,6 +59,7 @@
     {#if requiredBytes !== null}
       <p class="text-sm text-legio-fg-muted">{t("Spazio richiesto: {0}", $language, [formatBytes(requiredBytes, $language)])}</p>
     {/if}
+    <RetryLine failed={$gameLibraries.status === "error" && choices.length === 0} message={t("Impossibile caricare le librerie dei giochi.", $language)} detail={$gameLibraries.error} onRetry={() => void gameLibraries.reload()} class="text-sm text-legio-fg-muted">
     <div role="radiogroup" aria-label={t("Librerie disponibili", $language)} class="flex max-h-72 flex-col gap-2 overflow-y-auto">
       {#each choices as library (library.id)}
         {@const checked = selected?.id === library.id}
@@ -77,6 +79,7 @@
         <p class="text-sm text-legio-fg-muted">{t("Nessun'altra libreria disponibile. Aggiungine una nuova.", $language)}</p>
       {/each}
     </div>
+    </RetryLine>
     <div class="flex flex-wrap items-center justify-between gap-2">
       <Button label={adding ? t("Aggiunta...", $language) : t("Aggiungi libreria...", $language)} variant="secondary" size="sm" disabled={adding} onClick={() => void add()}>
         <Icon name="plus" />

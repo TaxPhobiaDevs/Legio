@@ -11,7 +11,7 @@
   import CopyButton from "../../components/ui/CopyButton.svelte";
   import Panel from "../../components/ui/Panel.svelte";
   import ProgressBar from "../../components/ui/ProgressBar.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import Spinner from "../../components/ui/Spinner.svelte";
   import { formatBytes } from "../../utils/format";
 
@@ -66,7 +66,7 @@
       <div class="flex items-center gap-2.5 text-sm text-legio-fg-muted" role="status">
         <Spinner size="sm" />{t("Lettura dello spazio su disco...", $language)}</div>
     {:else if status === "error" && folder === null}
-      <StateBlock status="error" errorMessage={t("Impossibile leggere lo spazio su disco.", $language)} {onRetry} />
+      <RetryLine failed message={t("Impossibile leggere lo spazio su disco.", $language)} {onRetry} class="text-sm text-legio-fg-muted" />
     {/if}
 
     {#if folder !== null}

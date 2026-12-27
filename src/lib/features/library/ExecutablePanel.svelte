@@ -27,7 +27,7 @@
       clearFailure();
       const result = await saveExecutableForGame(game.id, path);
       const saved = result.game.executablePath ?? "";
-      if (result.shortcutWarning) showToast(result.shortcutWarning, "warning", { persistent: true });
+      if (result.shortcutWarning) showToast(result.shortcutWarning, "warning");
       if (!focused && executablePath.trim() === path) executablePath = saved;
     },
     onError: (error) => {
@@ -38,7 +38,7 @@
   autosave.setBaseline(untrack(() => (game.executablePath ?? "").trim()));
 
   function showFailure(): void {
-    if (failure !== null) notice = showToast(failure, "error", { persistent: true });
+    if (failure !== null) notice = showToast(failure, "error");
   }
 
   function clearFailure(): void {
@@ -59,7 +59,7 @@
     try {
       executablePath = (await pickExecutableFile(game.executablePath)) ?? executablePath;
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     }
   }
 

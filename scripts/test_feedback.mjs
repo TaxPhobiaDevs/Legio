@@ -13,6 +13,7 @@ HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", 
 HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 // jsdom has no Web Animations API; Svelte applies zero-duration outros through animate().
 HTMLElement.prototype.animate = () => ({ set onfinish(callback) { callback(); }, cancel() {} });
+HTMLElement.prototype.getAnimations = () => [];
 const { mount, unmount, flushSync } = await import("svelte");
 const { get, writable } = await import("svelte/store");
 const storeImport = `import { writable } from "${import.meta.resolve("svelte/store")}";`;
@@ -28,23 +29,120 @@ const settle = async () => {
 };
 const clearNotices = () => { for (const notice of get(notices.toast)) notices.dismissToast(notice.id); };
 
-test("notifications deduplicate messages, preserve different tones, dismiss individually and expire after five seconds", async () => {
-  const scheduled = [];
-  const original = globalThis.setTimeout;
-  globalThis.setTimeout = (callback, delay) => { scheduled.push({ callback, delay }); return original(() => {}, 0); };
+// Runs the module's timers on a hand-moved clock.
+function fakeClock() {
+  const original = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, now: performance.now };
+  const timers = new Map();
+  let now = 0;
+  let nextTimer = 0;
+  globalThis.setTimeout = (callback, delay = 0) => { timers.set(++nextTimer, { callback, due: now + delay }); return nextTimer; };
+  globalThis.clearTimeout = (id) => { timers.delete(id); };
+  performance.now = () => now;
+  return {
+    advance(duration) {
+      now += duration;
+      for (const [id, timer] of [...timers]) if (timer.due <= now && timers.delete(id)) timer.callback();
+    },
+    restore() {
+      globalThis.setTimeout = original.setTimeout;
+      globalThis.clearTimeout = original.clearTimeout;
+      performance.now = original.now;
+    },
+  };
+}
+const shownMessages = () => get(notices.toast).map(notice => notice.message);
+
+test("every toast expires after five seconds except running work", () => {
+  const clock = fakeClock();
   try {
     notices.showToast("Saved", "success");
     notices.showToast("Saved", "success");
-    notices.showToast("Icon could not be read", "error");
-    notices.showToast("Information");
-    assert.deepEqual(get(notices.toast).map(notice => notice.tone), ["success", "error", "info"]);
-    assert.equal(scheduled.length, 3);
-    assert.ok(scheduled.every(timer => timer.delay === 5000));
-    notices.dismissToast(get(notices.toast)[1].id);
-    assert.equal(get(notices.toast).length, 2);
-    for (const timer of scheduled) timer.callback();
-    assert.equal(get(notices.toast).length, 0);
-  } finally { globalThis.setTimeout = original; clearNotices(); }
+    notices.showToast("Icon could not be read", "error", { detail: "Access denied", onRetry: () => {} });
+    const running = notices.showToast("Moving", "info", { running: true });
+    const updated = notices.showToast("Diagnostics", "warning", { detail: "One" });
+    const replaced = notices.showToast("Installed", "success");
+    assert.deepEqual(shownMessages(), ["Saved", "Icon could not be read", "Moving", "Diagnostics", "Installed"]);
+    clock.advance(4000);
+    notices.updateToast(updated, "Diagnostics", "Two");
+    notices.replaceToast(replaced, "Installed with a warning", "warning", "No shortcut");
+    clock.advance(1000);
+    assert.deepEqual(shownMessages(), ["Moving", "Diagnostics", "Installed with a warning"], "new text restarts the countdown");
+    clock.advance(4000);
+    assert.deepEqual(shownMessages(), ["Moving"]);
+    const kept = get(history.notifications).find(entry => entry.message === "Icon could not be read");
+    assert.equal(kept.detail, "Access denied");
+    assert.ok(kept.retry);
+    notices.updateToast(updated, "Diagnostics", "Three");
+    notices.dismissToastEntry(updated);
+    assert.deepEqual(shownMessages(), ["Moving"], "a closed toast stays closed");
+    notices.dismissToastEntry(running);
+    assert.deepEqual(shownMessages(), []);
+  } finally { clearNotices(); clock.restore(); }
+});
+
+test("a pause keeps the time each toast had left", () => {
+  const clock = fakeClock();
+  try {
+    notices.showToast("First");
+    clock.advance(3000);
+    notices.showToast("Second");
+    clock.advance(1000);
+    notices.pauseToasts();
+    clock.advance(60000);
+    notices.showToast("Third");
+    notices.resumeToasts();
+    clock.advance(999);
+    assert.deepEqual(shownMessages(), ["First", "Second", "Third"]);
+    clock.advance(1);
+    assert.deepEqual(shownMessages(), ["Second", "Third"]);
+    clock.advance(3000);
+    assert.deepEqual(shownMessages(), ["Third"]);
+    clock.advance(1000);
+    assert.deepEqual(shownMessages(), []);
+  } finally { notices.resumeToasts(); clearNotices(); clock.restore(); }
+});
+
+test("a toast dismissed under the pointer does not pause the next one", async () => {
+  const component = (await import(await load("src/lib/components/ui/ToastNotice.svelte"))).default;
+  const target = document.createElement("div"); document.body.append(target);
+  const instance = mount(component, { target });
+  const clock = fakeClock();
+  try {
+    flushSync(() => notices.showToast("Hovered"));
+    const hovered = target.querySelector("[data-toast-id]");
+    // jsdom has no layout to hit test.
+    document.elementFromPoint = () => hovered.isConnected ? hovered : document.body;
+    hovered.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, clientX: 5, clientY: 5 }));
+    flushSync();
+    clock.advance(6000);
+    assert.deepEqual(shownMessages(), ["Hovered"]);
+    flushSync(clearNotices);
+    flushSync(() => notices.showToast("Next"));
+    clock.advance(5000);
+    assert.deepEqual(shownMessages(), []);
+  } finally { clearNotices(); clock.restore(); delete document.elementFromPoint; await unmount(instance); target.remove(); }
+});
+
+test("a tap ends the hover pause", async () => {
+  const component = (await import(await load("src/lib/components/ui/ToastNotice.svelte"))).default;
+  const target = document.createElement("div"); document.body.append(target);
+  const instance = mount(component, { target });
+  const clock = fakeClock();
+  try {
+    flushSync(() => notices.showToast("Hovered"));
+    const item = target.querySelector("[data-toast-id]");
+    document.elementFromPoint = () => item;
+    // jsdom has no PointerEvent.
+    const over = (pointerType) => Object.assign(new window.MouseEvent("pointerover", { bubbles: true, clientX: 5, clientY: 5 }), { pointerType });
+    item.dispatchEvent(over("mouse"));
+    flushSync();
+    clock.advance(6000);
+    assert.deepEqual(shownMessages(), ["Hovered"]);
+    item.dispatchEvent(over("touch"));
+    flushSync();
+    clock.advance(5000);
+    assert.deepEqual(shownMessages(), []);
+  } finally { clearNotices(); clock.restore(); delete document.elementFromPoint; await unmount(instance); target.remove(); }
 });
 
 test("an imported game with an icon warning closes the add dialog and reports successful addition", async () => {

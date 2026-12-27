@@ -5,6 +5,7 @@
   import Button from "./Button.svelte";
   import EmptyState from "./EmptyState.svelte";
   import type { IconName } from "./Icon.svelte";
+  import RetryLine from "./RetryLine.svelte";
   import Skeleton from "./Skeleton.svelte";
   import Spinner from "./Spinner.svelte";
 
@@ -19,6 +20,7 @@
     emptyIcon,
     errorMessage,
     onRetry,
+    compact = false,
   }: {
     status: LoadStatus;
     hasData?: boolean;
@@ -31,6 +33,8 @@
     // Shown in place of missing content; the technical detail stays in the notification.
     errorMessage?: string;
     onRetry?: () => void;
+    // The error takes the room of the loading line, for blocks with controls around them.
+    compact?: boolean;
   } = $props();
 </script>
 
@@ -49,10 +53,12 @@
     role="status"
   >
     <Spinner />
-    {loadingMessage}
+    <span class={["min-w-0", compact && "truncate"]} title={compact ? loadingMessage : undefined}>{loadingMessage}</span>
   </div>
 {:else if status === "empty" && emptyMessage}
   <EmptyState icon={emptyIcon} description={emptyMessage} />
+{:else if status === "error" && !hasData && errorMessage && onRetry && compact}
+  <RetryLine failed message={errorMessage} {onRetry} class="rounded-card bg-legio-fill p-inset-compact text-legio-fg" />
 {:else if status === "error" && !hasData && errorMessage}
   <EmptyState icon="warning" description={errorMessage}>
     {#if onRetry}<Button label={t("Riprova", $language)} variant="secondary" onClick={onRetry} />{/if}

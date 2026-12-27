@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { language, t } from "../../i18n";
   import type { Game } from "../../services/local-state";
-  import { diskUsage, requestDiskUsage, watchDiskUsage } from "../../stores/disk-usage";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
+  import { diskUsage, diskUsageFailure, requestDiskUsage, watchDiskUsage } from "../../stores/disk-usage";
   import { formatBytes } from "../../utils/format";
 
   let { game }: { game: Game } = $props();
@@ -10,6 +11,8 @@
   let requestedFor: string | null = null;
   const hasFolder = $derived(game.steamInstallPath !== null || game.installationRoot !== null);
   const size = $derived($diskUsage.data.games.find(entry => entry.gameId === game.id));
+
+  const failure = $derived($diskUsageFailure ?? $diskUsage.error);
 
   onMount(() => watchDiskUsage(false));
 
@@ -26,4 +29,6 @@
   <p class="text-sm text-legio-fg-muted">
     {t("Spazio su disco: {0}", $language, [formatBytes(size.bytes, $language)])}{size.partial ? ` (${t("parziale", $language)})` : ""}
   </p>
+{:else if hasFolder}
+  <RetryLine failed={failure !== null} message={t("Impossibile calcolare l’uso del disco.", $language)} detail={failure} onRetry={() => void requestDiskUsage(game.id)} class="text-sm text-legio-fg-muted" />
 {/if}

@@ -5,6 +5,7 @@
   import Dialog from "../../components/ui/Dialog.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import { maxCollectionNameLength, type Collection } from "../../services/library-organization";
   import { addCollection, libraryOrganization, moveCollection, removeCollection, renameExistingCollection } from "../../stores/library-organization";
@@ -43,7 +44,9 @@
 <Dialog open title={t("Raccolte", $language)} dismissible={!action.pending} {onClose}>
   {#snippet children(dismiss)}
     {#if collections.length === 0}
-      <p class="text-sm text-legio-fg-muted">{t("Nessuna raccolta. Creane una qui sotto.", $language)}</p>
+      <RetryLine failed={$libraryOrganization.status === "error"} message={t("Impossibile caricare le raccolte della libreria.", $language)} detail={$libraryOrganization.error} onRetry={() => void libraryOrganization.reload()} class="text-sm text-legio-fg-muted">
+        <p>{t("Nessuna raccolta. Creane una qui sotto.", $language)}</p>
+      </RetryLine>
     {:else}
       <ul class="flex flex-col gap-2" aria-label={t("Raccolte", $language)}>
         {#each collections as collection, index (collection.id)}

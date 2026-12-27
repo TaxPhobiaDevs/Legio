@@ -1582,5 +1582,16 @@
   "{0}: importazione non riuscita.": "{0}: import failed.",
   "Impossibile verificare lo stato del database.": "Could not check the database status.",
   "Changelog aggiornato.": "Changelog refreshed.",
-  "Impossibile rimuovere gli sfondi inutilizzati.": "Could not remove unused backgrounds."
+  "Impossibile rimuovere gli sfondi inutilizzati.": "Could not remove unused backgrounds.",
+  "Impossibile caricare i giochi di Thunderstore.": "Could not load the Thunderstore games.",
+  "Impossibile caricare i giochi con supporto alle mod.": "Could not load the games that support mods.",
+  "Impossibile leggere i runner disponibili.": "Could not read the available runners.",
+  "Riavvia Legio": "Restart Legio",
+  "Impossibile cercare le mod.": "Could not search for mods.",
+  "Impossibile caricare i profili mod.": "Could not load the mod profiles.",
+  "Impossibile caricare le mod del profilo.": "Could not load the profile's mods.",
+  "Impossibile controllare gli aggiornamenti delle mod.": "Could not check for mod updates.",
+  "Impossibile leggere lo stato di avvio delle mod.": "Could not read the mod launch status.",
+  "Impossibile leggere i file di configurazione.": "Could not read the config files.",
+  "Impossibile aprire il file di configurazione.": "Could not open the config file."
 }

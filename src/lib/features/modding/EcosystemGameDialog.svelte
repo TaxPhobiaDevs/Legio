@@ -64,7 +64,7 @@
       onClose();
     } catch (cause) {
       confirmingRebind = false;
-      showToast(toMessage(cause), "error", { persistent: true });
+      showToast(toMessage(cause), "error");
     } finally {
       pending = false;
     }
@@ -82,6 +82,9 @@
         status={$ecosystemGames.status}
         hasData={$ecosystemGames.data.length > 0}
         loadingMessage={t("Caricamento dei giochi Thunderstore...", $language)}
+        errorMessage={t("Impossibile caricare i giochi di Thunderstore.", $language)}
+        onRetry={() => void ecosystemGames.reload()}
+        compact
       />
       {#if $ecosystemGames.data.length > 0}
         {#if matches.length === 0}

@@ -19,6 +19,7 @@
   import SelectField from "../../components/ui/SelectField.svelte";
   import StateBlock from "../../components/ui/StateBlock.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
+  import Callout from "../../components/ui/Callout.svelte";
   import { previewCounts, withSelection } from "./steam-export";
 
   let { games, onClose }: { games: Game[]; onClose: () => void } = $props();
@@ -43,29 +44,38 @@
     const error = account?.error ?? null;
     if (error !== reportedAccountError) {
       reportedAccountError = error;
-      if (error !== null) showToast(error, "error", { persistent: true });
+      if (error !== null) showToast(error, "error");
     }
   });
+  const failing = $derived(loadError !== null || steamRunning || (account !== null && account.error !== null));
   const ready = $derived(account !== null && account.error === null && selected.length > 0 && !steamRunning && !working);
   const status = $derived(accounts === null ? (loadError === null ? "loading" : "error") : accounts.accounts.length === 0 ? "empty" : "ready");
 
   onMount(() => { void loadAccounts(); });
 
+  // Asked for by the user, so a Steam still open is reported again.
+  function recheck(): void {
+    reportedSteamRunning = false;
+    void loadAccounts();
+  }
+
   async function loadAccounts(): Promise<void> {
-    loadError = null;
+    // With accounts on screen the failure stays visible until a read succeeds.
+    if (accounts === null) loadError = null;
     try {
       const loaded = await listSteamShortcutAccounts();
       accounts = loaded;
+      loadError = null;
       if (loaded.steamRunning && !reportedSteamRunning) {
         showToast(t("Chiudi Steam prima di continuare: lo riscriverebbe all'uscita annullando la modifica.", $language), "warning", {
-          persistent: true, onRetry: () => { reportedSteamRunning = false; void loadAccounts(); }, retryLabel: t("Ricontrolla", $language),
+          onRetry: recheck, retryLabel: t("Ricontrolla", $language),
         });
       }
       reportedSteamRunning = loaded.steamRunning;
       if (!loaded.accounts.some((item) => item.steamId === steamId)) steamId = (loaded.accounts.find((item) => item.error === null) ?? loaded.accounts[0])?.steamId ?? "";
     } catch (error) {
       loadError = toMessage(error);
-      showToast(loadError, "error", { persistent: true, onRetry: () => void loadAccounts() });
+      showToast(loadError, "error", { onRetry: () => void loadAccounts() });
     }
   }
 
@@ -85,7 +95,7 @@
       } catch (error) {
         if (request !== previewRequest) return;
         preview = null;
-        showToast(toMessage(error), "error", { persistent: true });
+        showToast(toMessage(error), "error");
       }
     }, 200);
     return () => { clearTimeout(timer); previewRequest++; };
@@ -96,7 +106,7 @@
     try {
       await action();
     } catch (error) {
-      showToast(toMessage(error), "error", { persistent: true });
+      showToast(toMessage(error), "error");
     } finally {
       working = false;
       await loadAccounts();
@@ -107,7 +117,7 @@
   const exportGames = () => run(async () => {
     const result = await exportSteamShortcuts(steamId, selected);
     showToast(t("Aggiunti {0}, aggiornati {1}. Riavvia Steam per vedere i giochi.", $language, [result.added, result.updated]), "success");
-    for (const warning of result.warnings) showToast(warning, "warning", { persistent: true });
+    for (const warning of result.warnings) showToast(warning, "warning");
   });
 
   async function removeAll(): Promise<void> {
@@ -133,6 +143,7 @@
       emptyMessage={t("Nessun account Steam con dati locali trovato su questo dispositivo.", $language)}
       errorMessage={t("Non è stato possibile leggere gli account Steam di questo dispositivo.", $language)}
       onRetry={() => void loadAccounts()}
+      compact
     />
 
     {#if accounts !== null && accounts.accounts.length > 0}
@@ -154,11 +165,26 @@
         </div>
       {/if}
 
-      {#if counts !== null}
-        <p class="text-sm text-legio-fg-muted" role="status">{t("{0} da aggiungere, {1} da aggiornare, {2} già presenti.", $language, [counts.add, counts.update, counts.unchanged])}</p>
-      {/if}
-
-      <p class="text-xs text-legio-fg-subtle">{t("Legio modifica il file dei collegamenti di Steam e ne conserva una copia di backup accanto al file.", $language)}</p>
+      <!-- A failure covers the counts and the note and scrolls inside their room, so the buttons do not move. -->
+      <div class="relative">
+        <div class={["flex flex-col gap-4", failing && "invisible"]}>
+          <p class="min-h-lh text-sm text-legio-fg-muted" role="status">
+            {#if counts !== null}{t("{0} da aggiungere, {1} da aggiornare, {2} già presenti.", $language, [counts.add, counts.update, counts.unchanged])}{/if}
+          </p>
+          <p class="text-xs text-legio-fg-subtle">{t("Legio modifica il file dei collegamenti di Steam e ne conserva una copia di backup accanto al file.", $language)}</p>
+        </div>
+        {#if failing}
+        <div class="absolute inset-0 overflow-y-auto">
+        {#if loadError !== null}
+          <Callout tone="danger" variant="inline" message={t("Non è stato possibile leggere gli account Steam di questo dispositivo.", $language)} detail={loadError} onRetry={() => void loadAccounts()} />
+        {:else if steamRunning}
+          <Callout tone="warning" variant="inline" message={t("Chiudi Steam prima di continuare: lo riscriverebbe all'uscita annullando la modifica.", $language)} onRetry={recheck} retryLabel={t("Ricontrolla", $language)} />
+        {:else if account !== null && account.error !== null}
+          <Callout tone="danger" variant="inline" message={account.error} onRetry={recheck} retryLabel={t("Ricontrolla", $language)} />
+        {/if}
+        </div>
+        {/if}
+      </div>
 
       <div class="flex flex-wrap justify-between gap-2">
         {#if account !== null && account.legioShortcuts > 0}
