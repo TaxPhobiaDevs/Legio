@@ -101,7 +101,7 @@
           </div>
           <Toggle label={t("Log di debug", $language)} checked={$onboarding.compatibility.debugLogging} onChange={(checked) => changeCompatibility({ debugLogging: checked })} />
         {/if}
-        {#if !$onboarding.loading && !$onboarding.runnersFailed && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
+        {#if !$onboarding.loading && $onboarding.compatibility !== null && !$onboarding.runnersFailed && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
       {:else if stepName === "Importa da altri launcher"}
         <LauncherImportStep />
       {:else}

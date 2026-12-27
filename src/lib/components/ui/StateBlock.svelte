@@ -53,7 +53,7 @@
     role="status"
   >
     <Spinner />
-    {loadingMessage}
+    <span class={["min-w-0", compact && "truncate"]} title={compact ? loadingMessage : undefined}>{loadingMessage}</span>
   </div>
 {:else if status === "empty" && emptyMessage}
   <EmptyState icon={emptyIcon} description={emptyMessage} />

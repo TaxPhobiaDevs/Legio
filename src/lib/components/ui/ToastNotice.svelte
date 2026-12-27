@@ -25,6 +25,8 @@
 
   let followFrame = 0;
   let pointer: { x: number; y: number } | null = null;
+  // Where the mouse stood when touch took over. Browsers report it again when the layout moves under it.
+  let parked: { x: number; y: number } | null = null;
 
   // A removed toast fires no leave event, so the pause follows the ids still shown.
   let hoveredId = $state<number | null>(null);
@@ -52,9 +54,16 @@
     hoveredId = null;
   }
 
+  function parkPointer(): void {
+    parked = pointer ?? parked;
+    clearPointer();
+  }
+
   // Touch has no hover, and a tap leaves the mouse position out of date.
   function trackPointer({ clientX, clientY, pointerType }: PointerEvent): void {
-    if (pointerType === "touch") return clearPointer();
+    if (pointerType === "touch") return parkPointer();
+    if (parked?.x === clientX && parked.y === clientY) return;
+    parked = null;
     pointer = { x: clientX, y: clientY };
     resolveHover();
   }
@@ -161,8 +170,8 @@
   onpointerover={trackPointer}
   onpointermove={trackPointer}
   onpointerout={({ relatedTarget }) => { if (relatedTarget === null) clearPointer(); }}
-  onpointercancel={clearPointer}
-  onpointerdown={({ pointerType }) => { focusedId = null; if (pointerType === "touch") clearPointer(); }}
+  onpointercancel={parkPointer}
+  onpointerdown={({ pointerType }) => { focusedId = null; if (pointerType === "touch") parkPointer(); }}
   onkeydown={({ target }) => { focusedId = toastIdAt(target); }}
   onfocusin={trackFocus}
   onfocusout={() => { focusedId = null; }}

@@ -28,7 +28,7 @@
 {#if children}
   <div class="relative {className}">
     <div class:invisible={failed}>{@render children()}</div>
-    {#if failed}<div class="absolute inset-0 flex items-center">{@render line()}</div>{/if}
+    {#if failed}<div class="absolute inset-0 flex items-start">{@render line()}</div>{/if}
   </div>
 {:else if failed}
   {@render line()}
