@@ -670,18 +670,16 @@ async fn resolve_gofile(client: &Client, uri: &str) -> Result<ResolvedDownload, 
     let parsed = Url::parse(uri).map_err(|_| "Invalid GoFile URL")?;
     let id = parsed
         .path_segments()
-        .and_then(|mut parts| parts.nth(1))
-        .filter(|id| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        .and_then(|mut parts| {
+            parts.next()?;
+            parts.rfind(|part| !part.is_empty())
         })
         .ok_or("Invalid GoFile content ID")?;
     let password = parsed
         .query_pairs()
         .find(|(key, _)| key == "password")
-        .map(|(_, value)| value.into_owned());
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| !value.is_empty());
     crate::gofile::resolve(client, id, password.as_deref()).await
 }
 

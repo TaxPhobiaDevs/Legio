@@ -194,6 +194,10 @@ fn load_fresh(database: &Database, keys: &[ProbeKey]) -> Result<ProbeResults, St
             let Some((size, error, checked_at)) = row else {
                 continue;
             };
+            // Older GoFile checks retried with the same rejected guest token.
+            if error.as_deref() == Some("GoFile authorization rejected") {
+                continue;
+            }
             let ttl = if size.is_some() {
                 TTL_SECONDS
             } else {
