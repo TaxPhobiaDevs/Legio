@@ -135,7 +135,6 @@ pub(crate) async fn inspect(uri: &str) -> Result<u64, ResolveError> {
 /// Downloads a single archive from a magnet URI with uploads disabled and stops
 /// the session as soon as the download completes or is stopped.
 pub(crate) async fn download<R: TransferRecorder>(
-    uri: &str,
     job: &mut Transfer,
     work_dir: &Path,
     finished: &Path,
@@ -144,7 +143,8 @@ pub(crate) async fn download<R: TransferRecorder>(
     recorder: &R,
     stopped: &mut watch::Receiver<bool>,
 ) -> Result<(), TransferError> {
-    if !crate::hydra_source::is_magnet_uri(uri) {
+    let uri = job.url.clone();
+    if !crate::hydra_source::is_magnet_uri(&uri) {
         return Err(TransferError::Link("Invalid magnet URI".to_owned()));
     }
     tokio::fs::create_dir_all(work_dir).await.map_err(|error| {
@@ -161,12 +161,11 @@ pub(crate) async fn download<R: TransferRecorder>(
 
     let outcome = run_session(
         &session,
-        uri,
+        &uri,
         job,
         work_dir,
         finished,
         published_size,
-        bandwidth,
         recorder,
         stopped,
     )
@@ -188,7 +187,6 @@ async fn run_session<R: TransferRecorder>(
     work_dir: &Path,
     finished: &Path,
     published_size: Option<u64>,
-    bandwidth: &Bandwidth<'_>,
     recorder: &R,
     stopped: &mut watch::Receiver<bool>,
 ) -> Result<(), TransferError> {

@@ -412,7 +412,6 @@ async fn transfer_once<L: LinkResolver, R: TransferRecorder>(
         let work_dir = context.files.path("torrent");
         let finished = context.files.path("archive");
         return crate::magnet_download::download(
-            &job.url.clone(),
             job,
             &work_dir,
             &finished,
