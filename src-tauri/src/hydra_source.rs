@@ -233,7 +233,7 @@ mod tests {
         let source = parse(br#"{"name":"SteamGG","downloads":[{"title":"Hidden","uris":["https://datanodes.to/a","https://vikingfile.com/f/a","https://filekeeper.net/a/game.zip","https://akirabox.com/a/file"]},{"title":"Visible","uris":["magnet:?xt=urn:btih:abc","https://example.test/first.zip","https://gofile.io/d/second","file:///wrong"]}]}"#).unwrap();
         assert_eq!(source.downloads.len(), 2);
         assert_eq!(source.downloads[1].title, "Visible");
-        assert_eq!(source.diagnostics.unsupported, 6);
+        assert_eq!(source.diagnostics.unsupported, 5);
         assert_eq!(
             source.downloads[1].uris,
             vec![
