@@ -3,7 +3,8 @@ import { get } from "svelte/store";
 import { t, language } from "../../i18n";
 import { forecastDownloadSpace } from "../../services/downloads";
 import type { SourceEntry } from "../../services/legio-source";
-import { queueJob } from "../../stores/downloads";
+import { queueGameReinstall } from "../../services/game-updates";
+import { downloads, queueJob } from "../../stores/downloads";
 import { onlyUsableLibrary } from "../../stores/game-libraries";
 import { toMessage } from "../../utils/errors";
 import { spaceWarning, type SpaceWarning } from "../downloads/space-forecast";
@@ -20,10 +21,13 @@ export interface DownloadTarget {
 interface PendingTrust {
   entry: SourceEntry;
   preferredUri: string | null;
+  // The library game to reinstall, or null for a new download.
+  gameId: string | null;
 }
 
 // Downloading a store release: pick a library, warn about disk space, confirm an unverified
-// release, then queue the job.
+// release, then queue the job. A reinstall replaces the files of its game, so it only confirms
+// an unverified release.
 export class StoreDownload {
   queueing = $state(false);
   choosingLibrary = $state(false);
@@ -80,23 +84,30 @@ export class StoreDownload {
   acceptUnverified = (): void => {
     const pending = this.pendingTrust;
     this.pendingTrust = null;
-    if (pending !== null) void this.#start(pending.entry, true, pending.preferredUri);
+    if (pending !== null) void this.#start(pending.entry, true, pending.preferredUri, pending.gameId);
   };
 
-  #confirmTrust(): void {
+  reinstall = (gameId: string): void => this.#confirmTrust(gameId);
+
+  #confirmTrust(gameId: string | null = null): void {
     const { release, preferredUri } = this.#target();
     if (release === null) return;
     if (release.availability === "unverified") {
-      this.pendingTrust = { entry: release.entry, preferredUri };
+      this.pendingTrust = { entry: release.entry, preferredUri, gameId };
       return;
     }
-    void this.#start(release.entry, false, preferredUri);
+    void this.#start(release.entry, false, preferredUri, gameId);
   }
 
-  async #start(entry: SourceEntry, acceptUnverified: boolean, preferredUri: string | null): Promise<void> {
+  async #start(entry: SourceEntry, acceptUnverified: boolean, preferredUri: string | null, gameId: string | null): Promise<void> {
     this.queueing = true;
     try {
-      await queueJob(this.#target().steamAppId, entry.download.url, entry.release.version, acceptUnverified, entry.sourceId, preferredUri, this.#libraryId, entry.id);
+      if (gameId !== null) {
+        await queueGameReinstall(gameId, acceptUnverified, preferredUri);
+        await downloads.reload();
+      } else {
+        await queueJob(this.#target().steamAppId, entry.download.url, entry.release.version, acceptUnverified, entry.sourceId, preferredUri, this.#libraryId, entry.id);
+      }
       showToast(t("Download aggiunto alla coda."), "success");
     } catch (error) {
       showToast(t("Impossibile accodare il download."), "error", { detail: toMessage(error) });

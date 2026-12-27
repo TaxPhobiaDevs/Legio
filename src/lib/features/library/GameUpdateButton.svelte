@@ -10,6 +10,7 @@
   import ConfirmDialog from "../../components/ui/ConfirmDialog.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import ProgressBar from "../../components/ui/ProgressBar.svelte";
+  import LaunchControlSegment from "./LaunchControlSegment.svelte";
   import { formatEta, statusBadge } from "../downloads/downloads-model";
 
   // The update segment of the hero play control: the offered update, or the job that installs it.
@@ -69,20 +70,12 @@
   onConfirm={() => void queue(true)}
   onClose={() => (confirming = false)}
 />
-<!-- Brightness instead of opacity when disabled, so the reason stays readable over artwork. -->
-<button
-  type="button"
-  disabled={job === undefined && (pending || running)}
-  onclick={activate}
-  class="relative flex h-control-hero shrink-0 items-center justify-center gap-2 overflow-hidden bg-legio-download px-2 text-white transition-[background-color,filter] duration-(--legio-motion-fast) hover:bg-legio-download-hover focus-visible:z-10 disabled:cursor-not-allowed disabled:brightness-60 disabled:hover:bg-legio-download {alone ? 'w-full rounded-card' : 'w-40 rounded-e-card'}"
->
-  {#if job === undefined && !blockedByGame}<Icon name="download" size="xl" />{/if}
-  <span class="flex min-w-0 flex-col items-center leading-tight tabular-nums">
+<LaunchControlSegment {title} {detail} {alone} disabled={job === undefined && (pending || running)} onClick={activate}>
+  {#snippet icon()}
+    {#if job === undefined && !blockedByGame}<Icon name="download" size="xl" />{/if}
     {#if transferring}<span class="sr-only">{t("Download in corso", $language)}</span>{/if}
-    <span class="max-w-full truncate text-base font-bold">{title}</span>
-    <span class="max-w-full truncate text-xs font-medium text-white/90">{detail}</span>
-  </span>
+  {/snippet}
   {#if job !== undefined}
     <ProgressBar variant="button" class="h-1!" value={percent} label={t("Avanzamento aggiornamento", $language)} />
   {/if}
-</button>
+</LaunchControlSegment>

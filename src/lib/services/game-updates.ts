@@ -15,6 +15,13 @@ export interface GameUpdate {
   acceptedUnverified: boolean;
   fresh: boolean;
 }
+/** The source release a library game was installed from. */
+export interface InstalledRelease {
+  gameId: string;
+  sourceId: string;
+  entryId: string;
+  installedVersion: string;
+}
 /** Whether queueing the offered update replaces this unfinished job: a removable one has failed. */
 export const canReplaceUpdate = (job: DownloadJob, update: GameUpdate) => job.actions.remove && job.releaseVersion !== update.version;
 /** The unfinished job the update control of a game reports, if any. */
@@ -25,5 +32,8 @@ export function findUpdateJob(jobs: DownloadJob[], gameId: string, update: GameU
 }
 export const listGameUpdates = () => invoke<GameUpdate[]>("list_game_updates");
 export const queueGameUpdate = (gameId: string, acceptUnverified: boolean) => invoke<string>("queue_game_update", { gameId, acceptUnverified });
+export const listInstalledReleases = () => invoke<InstalledRelease[]>("list_installed_releases");
+export const queueGameReinstall = (gameId: string, acceptUnverified: boolean, preferredUri: string | null) =>
+  invoke<void>("queue_game_reinstall", { gameId, acceptUnverified, preferredUri });
 export const listenGameUpdatesChanged = (callback: () => void) => listen("game-updates-changed", callback);
 export const listenDownloadsChanged = (callback: () => void) => listen("downloads-changed", callback);

@@ -12,6 +12,10 @@
   import { downloads } from "../../stores/downloads";
   import { checkGameLinks, type ReleaseLinks } from "../../services/legio-source";
   import { describeDownloadStatus, downloadProgressPercent } from "../../services/downloads";
+  import { games } from "../../stores/games";
+  import { installedReleases } from "../../stores/installed-releases";
+  import { abortGameLaunch, cancelPendingGameId, launchStateByGame, pendingGameId, playGame, stopGameProcess } from "../../stores/launch";
+  import { playtimeByGame } from "../../stores/playtime";
   import { source } from "../../stores/source";
   import { steamDetails } from "../../stores/steam-details";
   import { toMessage } from "../../utils/errors";
@@ -21,10 +25,12 @@
   import Panel from "../../components/ui/Panel.svelte";
   import DownloadProgressButton from "../downloads/DownloadProgressButton.svelte";
   import GameDetailShell from "../library/GameDetailShell.svelte";
+  import GameLaunchControls from "../library/GameLaunchControls.svelte";
+  import LaunchControlSegment from "../library/LaunchControlSegment.svelte";
   import LibraryPickerDialog from "../library/LibraryPickerDialog.svelte";
   import ReleasePicker from "../library/ReleasePicker.svelte";
-  import { releaseLinksFor, sourceReleaseId, sourceReleasesFor } from "./source-status";
-  import { activeReleaseJob, storeReleaseOptions } from "./store-release-model";
+  import { releaseLinksFor, sourceReleaseId, sourceReleasesFor, type SourceReleaseStatus } from "./source-status";
+  import { activeReleaseJob, installedGameFor, storeReleaseOptions } from "./store-release-model";
   import { StoreDownload } from "./store-download.svelte.js";
 
   let { storeGame }: { storeGame: StoreGameSelection } = $props();
@@ -38,7 +44,11 @@
   let checkingLinks = $state(false);
   let linkRequest = 0;
   let selectedReleaseId = $state<string | null>(null);
+  // Until this is known, the page must not offer to download an installed release.
+  const installsPending = $derived($installedReleases.data === null && $installedReleases.status !== "error");
+  const findInstalled = (candidate: SourceReleaseStatus) => installedGameFor(candidate.entry, $installedReleases.data ?? [], $games.data, $playtimeByGame);
   const release = $derived(knownReleases.find((candidate) => sourceReleaseId(candidate.entry) === selectedReleaseId)
+    ?? knownReleases.find((candidate) => findInstalled(candidate) !== null)
     ?? knownReleases.find((candidate) => (releaseLinksFor(candidate.entry, releaseLinks ?? [])?.uris.length ?? 0) > 0)
     ?? knownReleases[0] ?? null);
   const entry = $derived(release?.entry ?? null);
@@ -47,6 +57,11 @@
   const mirrorUris = $derived(checkedRelease?.uris ?? []);
   const unavailable = $derived(mirrorUris.length === 0 && (checkedRelease !== undefined || linkError !== null));
   const job = $derived(entry === null ? null : activeReleaseJob($downloads.data, steamAppId, entry));
+  const installedGame = $derived(release === null ? null : findInstalled(release));
+  const launch = $derived(installedGame === null ? undefined : $launchStateByGame.get(installedGame.id));
+  // A failed job leaves the installed game playable.
+  const progressJob = $derived(installedGame !== null && job?.actions.remove ? null : job);
+  const awaitingLinks = $derived(checkingLinks && mirrorUris.length === 0);
   const versionOptions = $derived(storeReleaseOptions(knownReleases, releaseLinks, $source.data.sources, (version) => t("Versione {0}", $language, [version])));
   const selectedVersionId = $derived(entry === null ? "" : sourceReleaseId(entry));
   const downloadSize = $derived(versionOptions.find((option) => option.id === selectedVersionId)?.sizeBytes ?? null);
@@ -56,6 +71,12 @@
     sizeBytes: downloadSize,
     preferredUri: selectedMirror === "auto" ? (mirrorUris[0] ?? null) : selectedMirror,
   }));
+
+  $effect(() => {
+    void $games.data;
+    void $source.data.contentRevision;
+    void installedReleases.reload();
+  });
 
   function startLinkCheck(appId: number, force: boolean): void {
     const request = ++linkRequest;
@@ -120,18 +141,49 @@
   }
 </script>
 
-<GameDetailShell {steamAppId} {name}>
+{#snippet reinstallPart(running: boolean, alone: boolean)}
+  {#if unavailable && !running}
+    <LaunchControlSegment title={t("Riprova", $language)} detail={t("Link non raggiungibili", $language)} {alone} disabled={checkingLinks} onClick={retryLinks} />
+  {:else}
+    <LaunchControlSegment
+      title={t("REINSTALLA", $language)}
+      detail={running ? t("Chiudi prima il gioco", $language) : awaitingLinks ? t("Verifica dei link...", $language) : ""}
+      {alone}
+      disabled={running || awaitingLinks || download.queueing}
+      onClick={() => { if (installedGame !== null) download.reinstall(installedGame.id); }}
+    >
+      {#snippet icon()}{#if !running && !awaitingLinks}<Icon name="download" size="xl" />{/if}{/snippet}
+    </LaunchControlSegment>
+  {/if}
+{/snippet}
+
+<GameDetailShell {steamAppId} {name} launching={launch?.status === "launching"}>
   {#snippet actions()}
-    {#if job !== null}
+    <!-- Every state has the same width, so the release picker never moves. -->
+    {#if progressJob !== null}
       <DownloadProgressButton
-        label={job.status === "queued" || job.status === "downloading" ? t("SCARICAMENTO", $language) : describeDownloadStatus(job.status).toUpperCase()}
-        value={downloadProgressPercent(job)}
+        label={progressJob.status === "queued" || progressJob.status === "downloading" ? t("SCARICAMENTO", $language) : describeDownloadStatus(progressJob.status).toUpperCase()}
+        value={downloadProgressPercent(progressJob)}
         progressLabel={t("Avanzamento download", $language)}
         onClick={() => selectSection("downloads")}
       />
+    {:else if installedGame !== null}
+      <GameLaunchControls
+        game={installedGame}
+        {launch}
+        variant="primary"
+        size="hero"
+        class="w-84"
+        actionPending={$pendingGameId === installedGame.id}
+        cancelPending={$cancelPendingGameId === installedGame.id}
+        lastSegment={reinstallPart}
+        onPlay={playGame}
+        onCancel={abortGameLaunch}
+        onStop={stopGameProcess}
+      />
     {:else if unavailable}
       <!-- Same size as SCARICA, so a failed check moves nothing. -->
-      <Button label={t("Riprova il controllo dei link di download", $language)} variant="secondary" size="hero" iconOnly class="w-60! gap-3 px-4" disabled={checkingLinks} onClick={retryLinks}>
+      <Button label={t("Riprova il controllo dei link di download", $language)} variant="secondary" size="hero" iconOnly class="w-84! gap-3 px-4" disabled={checkingLinks} onClick={retryLinks}>
         <Icon name="reload" size="xl" />
         <span class="flex min-w-0 flex-col items-start leading-tight">
           <span class="text-base font-bold">{t("Riprova", $language)}</span>
@@ -139,7 +191,7 @@
         </span>
       </Button>
     {:else if release !== null}
-      <Button label={checkingLinks && mirrorUris.length === 0 ? t("Verifica dei link di download...", $language) : t("SCARICA", $language)} variant="download" size="hero" class="w-60" disabled={download.queueing || download.choosingLibrary || (checkingLinks && mirrorUris.length === 0)} onClick={() => void download.request()}>
+      <Button label={awaitingLinks ? t("Verifica dei link di download...", $language) : t("SCARICA", $language)} variant="download" size="hero" class="w-84" disabled={installsPending || download.queueing || download.choosingLibrary || awaitingLinks} onClick={() => void download.request()}>
         <Icon name="download" size="xl" />
       </Button>
     {/if}
