@@ -67,6 +67,7 @@ mod link_check;
 mod linux_performance;
 mod local_source;
 mod locale;
+mod magnet_download;
 mod manual_import;
 mod modding;
 #[cfg(target_os = "linux")]

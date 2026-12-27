@@ -137,7 +137,7 @@ pub(crate) fn size_matches(expected: Option<u64>, actual: u64) -> bool {
 }
 
 pub(crate) fn supported(uri: &str) -> bool {
-    matches!(download_resolver::classify(uri), Ok(provider) if !matches!(provider, Provider::Torrent | Provider::Unsupported))
+    matches!(download_resolver::classify(uri), Ok(provider) if provider != Provider::Unsupported)
 }
 
 pub(crate) async fn inspect(
@@ -145,10 +145,10 @@ pub(crate) async fn inspect(
     uri: &str,
     plain_http: PlainHttp,
 ) -> Result<u64, ResolveError> {
-    let timeout = if download_resolver::classify(uri)? == Provider::Gofile {
-        Duration::from_secs(125)
-    } else {
-        Duration::from_secs(20)
+    let timeout = match download_resolver::classify(uri)? {
+        Provider::Gofile => Duration::from_secs(125),
+        Provider::Torrent => Duration::from_secs(30),
+        _ => Duration::from_secs(20),
     };
     tokio::time::timeout(timeout, inspect_file(client, uri, plain_http))
         .await
@@ -259,8 +259,10 @@ async fn inspect_file(
     uri: &str,
     plain_http: PlainHttp,
 ) -> Result<u64, ResolveError> {
-    if download_resolver::classify(uri)? == Provider::OneFichier {
-        return crate::one_fichier::inspect(client, uri).await;
+    match download_resolver::classify(uri)? {
+        Provider::OneFichier => return crate::one_fichier::inspect(client, uri).await,
+        Provider::Torrent => return crate::magnet_download::inspect(uri).await,
+        _ => {}
     }
     let resolved = download_resolver::resolve(client, uri, plain_http).await?;
     match layout(resolved.files)? {
