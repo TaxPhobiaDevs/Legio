@@ -21,7 +21,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub(crate) struct Transfer {
     pub(super) id: String,
-    pub(super) url: String,
+    pub(crate) url: String,
     pub(crate) size: u64,
     pub(super) etag: Option<String>,
     pub(super) plain_http: PlainHttp,
