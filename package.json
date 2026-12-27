@@ -45,7 +45,7 @@
     "test:modding-links": "node --conditions=browser --test scripts/test_modding_links.mjs"
   },
   "dependencies": {
-    "@lucide/svelte": "1.95.0",
+    "@lucide/svelte": "1.96.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-process": "^2.4.0",
@@ -59,11 +59,11 @@
     "eslint": "^10.17.0",
     "eslint-plugin-svelte": "^3.24.1",
     "jsdom": "^31.3.0",
-    "svelte": "^5.61.1",
-    "svelte-check": "^4.8.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.0.0",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vite": "^7.3.8"
   }
 }
