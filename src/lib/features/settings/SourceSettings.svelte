@@ -10,7 +10,7 @@
   import ConfirmDialog from "../../components/ui/ConfirmDialog.svelte";
   import CopyButton from "../../components/ui/CopyButton.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { source, sourceBusy, addLocalSource, addSource, assignTitle, removeTitle, removeSource, refreshSource } from "../../stores/source";
   import SteamGameSearch from "../library/SteamGameSearch.svelte";
   import { pickSourceFile } from "../../services/dialog";
@@ -96,10 +96,10 @@
   </SettingsGroup>
 
   <SettingsGroup title={t("Sorgenti installate", $language)}>
-    {#if $source.status === "error" && $source.data.sources.length === 0}
-      <StateBlock status="error" errorMessage={t("Impossibile leggere le sorgenti.", $language)} onRetry={() => void source.load()} />
-    {:else if $source.data.sources.length === 0}
-      <p class="text-sm text-legio-fg-muted">{t("Nessuna sorgente installata.", $language)}</p>
+    {#if $source.data.sources.length === 0}
+      <RetryLine failed={$source.status === "error"} message={t("Impossibile leggere le sorgenti.", $language)} detail={$source.error} onRetry={() => void source.load()} class="text-sm text-legio-fg-muted">
+        <p>{t("Nessuna sorgente installata.", $language)}</p>
+      </RetryLine>
     {:else}
       <ul class="flex flex-col gap-3">
         {#each $source.data.sources as installed (installed.id)}

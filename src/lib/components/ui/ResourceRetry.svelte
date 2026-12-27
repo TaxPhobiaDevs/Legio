@@ -1,18 +1,17 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { Readable } from "svelte/store";
-  import { t, language } from "../../i18n";
   import type { LoadState } from "../../stores/resource";
-  import Button from "./Button.svelte";
-  import Icon from "./Icon.svelte";
+  import RetryLine from "./RetryLine.svelte";
 
   type Resource = Readable<LoadState<unknown>> & { reload: () => Promise<void> };
 
-  let { resource, message, overlay = false, class: className = "" }: {
+  let { resource, message, overlay = false, class: className = "text-sm text-legio-fg-muted", children }: {
     resource: Resource;
     message: string;
-    // Stands out over artwork.
     overlay?: boolean;
     class?: string;
+    children?: Snippet;
   } = $props();
 
   let failure = $state<string | null>(null);
@@ -26,10 +25,4 @@
   });
 </script>
 
-{#if failure !== null}
-  <div class="flex min-w-0 max-w-full items-center gap-2 text-sm {overlay ? 'w-fit rounded-control bg-black/75 px-3 py-1.5 text-white' : 'text-legio-fg-muted'} {className}">
-    <Icon name="warning" size="sm" class="shrink-0 {overlay ? '' : 'text-legio-warning'}" />
-    <span class="min-w-0 truncate" title={failure}>{message}</span>
-    <Button label={t("Riprova", $language)} variant="link" size="sm" class="shrink-0 {overlay ? 'text-white!' : ''}" onClick={() => void resource.reload()} />
-  </div>
-{/if}
+<RetryLine failed={failure !== null} {message} detail={failure} onRetry={() => void resource.reload()} {overlay} class={className} {children} />

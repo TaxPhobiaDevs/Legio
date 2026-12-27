@@ -15,7 +15,7 @@
   import Button from "../../components/ui/Button.svelte";
   import RefreshIcon from "../../components/ui/RefreshIcon.svelte";
   import Panel from "../../components/ui/Panel.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import SteamGridDbPicker from "./SteamGridDbPicker.svelte";
   import { refreshSteamImages } from "../../services/steam-details";
   import { loadSteamDetails } from "../../stores/steam-details";
@@ -130,7 +130,9 @@
 </script>
 
 <Panel title={t("Personalizzazione", $language)}>
-  <p class="text-sm text-legio-fg-muted">{t("Scegli le immagini usate per questo gioco. I file vengono copiati nei dati di Legio.", $language)}</p>
+  <RetryLine failed={loadError !== null} message={t("Impossibile caricare le immagini", $language)} detail={loadError} onRetry={() => void load()} class="text-sm text-legio-fg-muted">
+    <p>{t("Scegli le immagini usate per questo gioco. I file vengono copiati nei dati di Legio.", $language)}</p>
+  </RetryLine>
   <div class="flex flex-wrap items-center gap-3">
     <Button label={t("Aggiorna immagini", $language)} variant="secondary" disabled={pending || game.steamAppId === null} onClick={() => void refreshImages()}><RefreshIcon spinning={refreshingImages} /></Button>
     <p class="text-xs text-legio-fg-muted">{t("Riscarica le immagini Steam senza modificare quelle personalizzate.", $language)}</p>
@@ -160,9 +162,6 @@
           {#if bannerUrl !== null}<Button label={t("Ripristina", $language)} variant="secondary" disabled={pending} onClick={() => void reset("banner")} />{/if}
         </div>
       </section>
-      {#if loadError !== null}
-        <Callout tone="danger" variant="inline" message={t("Impossibile caricare le immagini", $language)} detail={loadError} onRetry={() => void load()} />
-      {/if}
     </div>
   {/if}
   {#if pickerOpen}<SteamGridDbPicker {game} onClose={() => { pickerOpen = false; }} />{/if}

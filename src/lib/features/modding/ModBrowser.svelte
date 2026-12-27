@@ -3,7 +3,7 @@
   import { t, language } from "../../i18n";
   import Badge from "../../components/ui/Badge.svelte";
   import Button from "../../components/ui/Button.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import Pagination from "../../components/ui/Pagination.svelte";
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
@@ -196,13 +196,13 @@
     </div>
     <!-- The line is always there, so the results do not move when the count appears. -->
     <div class="min-h-lh text-xs text-legio-fg-muted">
-      {#if items.length > 0 && status === "error"}
-        <Callout tone="danger" variant="inline" message={t("Impossibile cercare le mod.", $language)} detail={searchError} onRetry={() => void search(1, true)} />
-      {:else if items.length > 0}
-        <div class="flex items-center gap-4">
-          <p class="shrink-0">{t("{0} risultati", $language, [total])}</p>
-          <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="ms-auto text-xs" />
-        </div>
+      {#if items.length > 0}
+        <RetryLine failed={status === "error"} message={t("Impossibile cercare le mod.", $language)} detail={searchError} onRetry={() => void search(1, true)}>
+          <div class="flex items-center gap-4">
+            <p class="shrink-0">{t("{0} risultati", $language, [total])}</p>
+            <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="ms-auto" />
+          </div>
+        </RetryLine>
       {/if}
     </div>
   </div>

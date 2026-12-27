@@ -9,7 +9,7 @@
   import Button from "../../components/ui/Button.svelte";
   import SettingsGroup from "../../components/ui/SettingsGroup.svelte";
   import TextField from "../../components/ui/TextField.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   const KEY_PAGE = "https://www.steamgriddb.com/profile/preferences/api";
 
@@ -70,7 +70,9 @@
 </script>
 
 <SettingsGroup icon="link" title="SteamGridDB">
-  <p class="text-xs text-legio-fg-subtle">{t("Con una chiave API di SteamGridDB puoi scegliere copertine, hero e icone dalla scheda Personalizzazione di un gioco. La chiave resta nel portachiavi del sistema.", $language)}</p>
+  <RetryLine failed={statusError !== null} message={t("Impossibile leggere lo stato della chiave SteamGridDB.", $language)} detail={statusError} onRetry={() => void refresh()} class="text-xs text-legio-fg-subtle">
+    <p>{t("Con una chiave API di SteamGridDB puoi scegliere copertine, hero e icone dalla scheda Personalizzazione di un gioco. La chiave resta nel portachiavi del sistema.", $language)}</p>
+  </RetryLine>
   {#if isSet === null}
     <p class="text-sm text-legio-fg-muted" role="status">{t("Caricamento...", $language)}</p>
   {:else if editing}
@@ -86,8 +88,5 @@
       <Button label={t("Sostituisci", $language)} variant="secondary" disabled={busy} onClick={() => { replacing = true; }} />
       <Button label={t("Rimuovi", $language)} variant="danger-soft" disabled={busy} onClick={() => void remove()} />
     </div>
-  {/if}
-  {#if statusError !== null}
-    <Callout tone="danger" variant="inline" message={t("Impossibile leggere lo stato della chiave SteamGridDB.", $language)} detail={statusError} onRetry={() => void refresh()} />
   {/if}
 </SettingsGroup>

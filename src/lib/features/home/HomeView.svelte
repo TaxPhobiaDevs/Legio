@@ -86,8 +86,9 @@
         <section class="legio-glass flex min-h-0 flex-1 flex-col items-start justify-center-safe gap-4 overflow-y-auto rounded-panel p-6">
           <Icon name="play" size="xl" class="text-legio-activity" />
           <h1 class="legio-page-title">{t("La tua prossima partita ti aspetta", $language)}</h1>
-          <p class="max-w-xl text-sm text-legio-fg-muted">{t("Avvia un gioco dalla libreria. Qui troverai l'ultima partita e la tua attività di gioco.", $language)}</p>
-          <ResourceRetry resource={recentGameIds} message={t("Impossibile leggere i giochi recenti.", $language)} />
+          <ResourceRetry resource={recentGameIds} message={t("Impossibile leggere i giochi recenti.", $language)} class="w-full max-w-xl text-sm text-legio-fg-muted">
+            <p>{t("Avvia un gioco dalla libreria. Qui troverai l'ultima partita e la tua attività di gioco.", $language)}</p>
+          </ResourceRetry>
           <Button label={t("Apri la libreria", $language)} variant="secondary" onClick={() => selectSection('library')} />
         </section>
       {/if}

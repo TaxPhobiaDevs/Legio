@@ -23,7 +23,7 @@
   import SelectField from "../../components/ui/SelectField.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import LinuxPerformanceFields from "./LinuxPerformanceFields.svelte";
   import {
     copyName,
@@ -152,10 +152,10 @@
   {/snippet}
 
   {#if editing === null}
-    {#if profiles.length === 0 && $launchProfiles.status === "error"}
-      <StateBlock status="error" errorMessage={t("Impossibile caricare i profili di avvio.", $language)} onRetry={() => void launchProfiles.reload()} />
-    {:else if profiles.length === 0}
-      <p class="text-sm text-legio-fg-muted">{t("Nessun profilo. Il gioco si avvia con le sue impostazioni.", $language)}</p>
+    {#if profiles.length === 0}
+      <RetryLine failed={$launchProfiles.status === "error"} message={t("Impossibile caricare i profili di avvio.", $language)} detail={$launchProfiles.error} onRetry={() => void launchProfiles.reload()} class="text-sm text-legio-fg-muted">
+        <p>{t("Nessun profilo. Il gioco si avvia con le sue impostazioni.", $language)}</p>
+      </RetryLine>
     {:else}
       <ul class="flex flex-col gap-2">
         {#each profiles as profile (profile.id)}
@@ -189,14 +189,14 @@
         </div>
       {/if}
 
-      {#if compatibilityGame && runnersFailed}
-        <StateBlock status="error" errorMessage={t("Impossibile leggere i runner disponibili.", $language)} onRetry={loadRunners} />
-      {:else if compatibilityGame}
+      {#if compatibilityGame}
+        <RetryLine failed={runnersFailed} message={t("Impossibile leggere i runner disponibili.", $language)} onRetry={loadRunners} class="text-sm text-legio-fg-muted">
         <div class="flex flex-col gap-2">
           <Toggle label={t("Personalizza la versione Proton", $language)} checked={draft.runnerOverridden} disabled={saving} onChange={toggleRunner} />
           <SelectField id="launch-profile-runner" label={t("Runner di compatibilità", $language)} value={draft.runnerPath} options={runnerOptions} disabled={saving || !draft.runnerOverridden}
             onChange={(value) => (draft.runnerPath = value)} />
         </div>
+        </RetryLine>
         <div class="flex flex-col gap-2">
           <Toggle label={t("Personalizza le prestazioni", $language)} checked={draft.performanceOverridden} disabled={saving} onChange={(enabled) => (draft.performanceOverridden = enabled)} />
           <LinuxPerformanceFields value={draft.performance} {gameModeAvailable} {mangohudAvailable} {gamescopeAvailable} idPrefix="launch-profile" disabled={saving || !draft.performanceOverridden} onChange={(value) => (draft.performance = value)} />

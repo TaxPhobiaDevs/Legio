@@ -79,9 +79,11 @@ test("retrying the runners keeps the compatibility choices", async () => {
   store.set({ data: structuredClone(prefs) });
   globalThis.setupAppInfo.set({ data: { platform: "linux" } });
   const failing = new Set(["get_compatibility_defaults", "list_compatibility_runners"]);
+  let pending = Promise.resolve();
   globalThis.setupInvoke = async (command) => {
+    await pending;
     if (failing.has(command)) throw new Error("unavailable");
-    if (command === "get_compatibility_defaults") return { runnerPath: null, prefixRoot: null };
+    if (command === "get_compatibility_defaults") return { runnerPath: null, prefixRoot: null, debugLogging: false };
     if (command === "list_compatibility_runners") return { runners: [], diagnostics: [] };
   };
   await setup.startOnboarding();
@@ -91,9 +93,14 @@ test("retrying the runners keeps the compatibility choices", async () => {
   setup.changeCompatibility({ prefixRoot: "/prefixes" });
   assert.equal(get(setup.onboarding).runnersFailed, true);
   failing.clear();
-  await setup.loadOnboardingCompatibility();
+  let answer;
+  pending = new Promise((resolve) => { answer = resolve; });
+  const retry = setup.loadOnboardingCompatibility();
+  setup.changeCompatibility({ prefixRoot: null, debugLogging: true });
+  answer();
+  await retry;
   assert.equal(get(setup.onboarding).runnersFailed, false);
-  assert.equal(get(setup.onboarding).compatibility.prefixRoot, "/prefixes");
+  assert.deepEqual(get(setup.onboarding).compatibility, { runnerPath: null, prefixRoot: null, debugLogging: true });
   setup.endOnboardingPreview();
 });
 

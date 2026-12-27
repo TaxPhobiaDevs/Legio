@@ -7,7 +7,7 @@
   import { toMessage } from "../../utils/errors";
   import Panel from "../../components/ui/Panel.svelte";
   import ToggleSetting from "../../components/ui/ToggleSetting.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   let { game }: { game: Game } = $props();
 
@@ -43,11 +43,9 @@
 </script>
 
 <Panel title={t("Steam", $language)}>
-  {#if failed}
-    <StateBlock status="error" errorMessage={t("Impossibile caricare le impostazioni di avvio.", $language)} onRetry={load} />
-  {:else}
+  <RetryLine {failed} message={t("Impossibile caricare le impostazioni di avvio.", $language)} onRetry={load} class="text-sm text-legio-fg-muted">
     <ToggleSetting label={t("Apri Steam prima del gioco", $language)} checked={enabled} defaultValue={true} disabled={loading || pending} onChange={(value) => void change(value)} />
-  {/if}
+  </RetryLine>
   <p class="text-sm text-legio-fg-muted">{t("Legio avvia Steam e attende l'accesso all'account prima di aprire il gioco.", $language)}</p>
 
 </Panel>

@@ -16,7 +16,7 @@
   import Icon from "../../components/ui/Icon.svelte";
   import IconButton from "../../components/ui/IconButton.svelte";
   import Skeleton from "../../components/ui/Skeleton.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import DownloadCover from "../downloads/DownloadCover.svelte";
   import UninstallGameDialog from "../library/UninstallGameDialog.svelte";
   import { buildSizeRows, totalBytes } from "./disk-usage-model";
@@ -52,17 +52,15 @@
 
 <Dialog open title={t("Cosa occupa spazio", $language)} size="wide" {onClose}>
   <div class="flex flex-col gap-4">
-    {#if failure !== null}
-      <Callout tone="danger" variant="inline" message={t("Impossibile calcolare l’uso del disco.", $language)} detail={failure} onRetry={() => void requestDiskUsage()} />
-    {:else}
-      <p class="text-sm text-legio-fg-muted">
+    <RetryLine failed={failure !== null} message={t("Impossibile calcolare l’uso del disco.", $language)} detail={failure} onRetry={() => void requestDiskUsage()} class="text-sm text-legio-fg-muted">
+      <p>
         {#if computing}
           {t("Calcolo delle dimensioni in corso...", $language)}
         {:else}
           {t("Spazio occupato dai giochi installati: {0}.", $language, [formatBytes(totalBytes(rows), $language)])}
         {/if}
       </p>
-    {/if}
+    </RetryLine>
     {#if loading}
       <div class="flex flex-col gap-2" role="status" aria-label={t("Caricamento...", $language)}>
         {#each [0, 1, 2] as key (key)}<Skeleton class="h-16 w-full" />{/each}

@@ -43,7 +43,7 @@ export async function loadOnboardingCompatibility(): Promise<void> {
   const diagnostics = discovery.status === "fulfilled" ? discovery.value.diagnostics : [toMessage(discovery.reason)];
   if (diagnostics.length > 0) showToast(t("Rilevamento runner"), "warning", { detail: diagnostics.join("\n") });
   onboarding.update((state) => ({ ...state, loading: false,
-    compatibility: defaults.status === "fulfilled" ? defaults.value : null,
+    compatibility: state.compatibility ?? (defaults.status === "fulfilled" ? defaults.value : null),
     runnersFailed: discovery.status === "rejected",
     runners: discovery.status === "fulfilled" ? discovery.value.runners : [],
   }));

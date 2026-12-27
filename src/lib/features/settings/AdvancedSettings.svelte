@@ -20,7 +20,7 @@
   import { showToast } from "../../stores/toast";
   import SettingsRow from "../../components/ui/SettingsRow.svelte";
   import Button from "../../components/ui/Button.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
 
   let status = $state<NetworkLogStatus | null>(null);
   let applicationStatus = $state<ApplicationLogStatus | null>(null);
@@ -83,7 +83,9 @@
     <ToggleSetting label={t("Salva log applicativi", $language)} defaultValue={defaultSettings.applicationLoggingEnabled} checked={$settings.data.applicationLoggingEnabled} disabled={saving} onChange={(enabled) => void setLogging("application", enabled)} />
     <p class="text-xs text-legio-fg-muted">{t("Registra avvio, navigazione, errori e panic in app.txt. Per diagnosticare un crash, attiva i log e riavvia Legio prima di riprodurlo.", $language)}</p>
     <ToggleSetting label={t("Salva log di rete", $language)} defaultValue={defaultSettings.diagnosticsEnabled} checked={$settings.data.diagnosticsEnabled} disabled={saving} onChange={(enabled) => void setLogging("network", enabled)} />
-    <p class="text-xs text-legio-fg-muted">{t("Entrambi i log sono disattivati di default. I file vengono ruotati per limitare lo spazio occupato; disattivarli interrompe la registrazione di nuovi eventi.", $language)}</p>
+    <RetryLine failed={refreshError !== null} message={t("Impossibile leggere lo stato dei log.", $language)} detail={refreshError} onRetry={() => { lastRefreshError = null; void refresh(); }} class="text-xs text-legio-fg-muted">
+      <p>{t("Entrambi i log sono disattivati di default. I file vengono ruotati per limitare lo spazio occupato; disattivarli interrompe la registrazione di nuovi eventi.", $language)}</p>
+    </RetryLine>
     {#if applicationStatus?.directory ?? status?.directory}
       <div class="pt-3">
         <p class="text-xs text-legio-fg-muted">{t("Cartella dei log", $language)}</p>
@@ -94,9 +96,6 @@
     {#if launchDirectory}
       <p class="text-xs text-legio-fg-muted">{t("Ogni gioco manuale salva launch.json, launch.log, stdout.log, stderr.log e runner-exit-code.txt nella propria cartella. Il debug aggiunge i dettagli di Proton o Wine.", $language)}</p>
       <p class="select-text break-all font-mono text-xs text-legio-fg" data-selectable>{launchDirectory}</p>
-    {/if}
-    {#if refreshError !== null}
-      <Callout tone="danger" variant="inline" message={t("Impossibile leggere lo stato dei log.", $language)} detail={refreshError} onRetry={() => { lastRefreshError = null; void refresh(); }} />
     {/if}
     <SettingsRow label={t("Crea pacchetto di supporto", $language)} description={t("Salva uno zip con versione, sistema, impostazioni non sensibili e log redatti da allegare a una segnalazione. Il contenuto è elencato in README.txt.", $language)}>
       <Button label={t("Crea pacchetto", $language)} variant="secondary" disabled={creatingBundle} onClick={() => void createBundle()} />

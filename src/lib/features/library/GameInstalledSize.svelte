@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { language, t } from "../../i18n";
   import type { Game } from "../../services/local-state";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { diskUsage, diskUsageFailure, requestDiskUsage, watchDiskUsage } from "../../stores/disk-usage";
   import { formatBytes } from "../../utils/format";
 
@@ -29,6 +29,6 @@
   <p class="text-sm text-legio-fg-muted">
     {t("Spazio su disco: {0}", $language, [formatBytes(size.bytes, $language)])}{size.partial ? ` (${t("parziale", $language)})` : ""}
   </p>
-{:else if hasFolder && failure !== null}
-  <Callout tone="danger" variant="inline" message={t("Impossibile calcolare l’uso del disco.", $language)} detail={failure} onRetry={() => void requestDiskUsage(game.id)} />
+{:else if hasFolder}
+  <RetryLine failed={failure !== null} message={t("Impossibile calcolare l’uso del disco.", $language)} detail={failure} onRetry={() => void requestDiskUsage(game.id)} class="text-sm text-legio-fg-muted" />
 {/if}

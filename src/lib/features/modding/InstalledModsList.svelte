@@ -262,7 +262,7 @@
             {/if}
           </div>
         {/snippet}
-        <div class="mb-3 flex flex-wrap items-end gap-2">
+        <div class="relative mb-3 flex flex-wrap items-end gap-2">
           <div class="min-w-48 flex-1">
             <TextField id="mod-installed-search" type="search" labelHidden label={t("Cerca tra le mod installate", $language)} placeholder={t("Cerca per nome o autore", $language)} bind:value={filters.text} />
           </div>
@@ -279,7 +279,10 @@
           {#if $updates.data.length > 0}
             <Toggle label={t("Solo con aggiornamenti", $language)} bind:checked={filters.onlyUpdates} />
           {/if}
-          <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="min-h-control-md" />
+          <!-- In the gap above the list. -->
+          <div class="absolute inset-x-0 top-full pt-1.5">
+            <ResourceRetry resource={updates} message={t("Impossibile controllare gli aggiornamenti delle mod.", $language)} class="text-xs text-legio-fg-muted" />
+          </div>
         </div>
         {#if visible.length === 0}
           <EmptyState icon="search" title={t("Nessuna mod corrisponde ai filtri", $language)}>

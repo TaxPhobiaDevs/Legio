@@ -47,7 +47,14 @@
     hoveredId = pointer === null ? null : toastIdAt(document.elementFromPoint(pointer.x, pointer.y));
   }
 
-  function trackPointer({ clientX, clientY }: PointerEvent): void {
+  function clearPointer(): void {
+    pointer = null;
+    hoveredId = null;
+  }
+
+  // Touch has no hover, and a tap leaves the mouse position out of date.
+  function trackPointer({ clientX, clientY, pointerType }: PointerEvent): void {
+    if (pointerType === "touch") return clearPointer();
     pointer = { x: clientX, y: clientY };
     resolveHover();
   }
@@ -153,8 +160,9 @@
 <svelte:document
   onpointerover={trackPointer}
   onpointermove={trackPointer}
-  onpointerout={({ relatedTarget }) => { if (relatedTarget === null) { pointer = null; hoveredId = null; } }}
-  onpointerdown={() => { focusedId = null; }}
+  onpointerout={({ relatedTarget }) => { if (relatedTarget === null) clearPointer(); }}
+  onpointercancel={clearPointer}
+  onpointerdown={({ pointerType }) => { focusedId = null; if (pointerType === "touch") clearPointer(); }}
   onkeydown={({ target }) => { focusedId = toastIdAt(target); }}
   onfocusin={trackFocus}
   onfocusout={() => { focusedId = null; }}

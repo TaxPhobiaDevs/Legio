@@ -202,8 +202,8 @@
       />
     {:else}
 
-      <!-- One line whatever the state, so the list below never moves; long notes truncate. -->
-      <div class="flex shrink-0 items-center gap-4 rounded-panel legio-glass p-2">
+      <!-- A failure takes the place of the game name, so the bar and the list below never move; long notes truncate. -->
+      <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 md:flex-nowrap rounded-panel legio-glass p-2">
         {#if profile !== null && ecosystemGameId !== null}
           <SegmentedControl
             name="mod-tabs"
@@ -232,15 +232,16 @@
           {@const target = profile}
           <Button size="sm" variant="secondary" label={t("Installa BepInEx", $language)} disabled={running || installing} onClick={() => void controller.installBepInEx(target.id)} />
         {/if}
-        <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)} />
-        <div class="ms-auto flex min-w-0 items-center gap-3 ps-2 text-sm text-legio-fg-muted">
+        <div class="flex min-w-0 flex-1 basis-60 items-center justify-end gap-3 ps-2 text-sm text-legio-fg-muted">
           {#if profile !== null && controller.profileSize !== null}
             <span class="inline-flex shrink-0 items-center gap-1.5 tabular-nums" title={t("Spazio occupato dal profilo", $language)}>
               <Icon name="folder" />
               {formatBytes(controller.profileSize, $language)}
             </span>
           {/if}
-          <span class="min-w-0 truncate">{t("Thunderstore: {0}", $language, [game.displayName ?? game.name])}</span>
+          <ResourceRetry resource={launchStatus} message={t("Impossibile leggere lo stato di avvio delle mod.", $language)} class="min-w-0 flex-1">
+            <p class="truncate text-end">{t("Thunderstore: {0}", $language, [game.displayName ?? game.name])}</p>
+          </ResourceRetry>
           {#if game.canChooseEcosystem}
             <IconButton size="inline-md" label={t("Cambia gioco Thunderstore", $language)} title={t("Cambia gioco Thunderstore", $language)} disabled={running} onClick={() => (controller.bindingOpen = true)}>
               <Icon name="pencil" />

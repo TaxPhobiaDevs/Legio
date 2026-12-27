@@ -154,7 +154,7 @@
       {:else}
         <span class="truncate tabular-nums">{visible.length === 1 ? t("1 gioco", $language) : t("{0} giochi", $language, [visible.length])}</span>
       {/if}
-      <div class="ms-auto flex min-w-0 items-center gap-4">
+      <div class="flex min-w-0 flex-1 basis-0 items-center justify-end gap-4">
         <ResourceRetry resource={libraryOrganization} message={t("Impossibile caricare le raccolte della libreria.", $language)} />
         <ResourceRetry resource={launchStates} message={t("Impossibile leggere lo stato dei giochi.", $language)} />
       </div>

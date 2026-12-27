@@ -4,9 +4,8 @@
   import { activePalette, themePresets } from "../../services/appearance";
   import ThemeSettings from "../settings/ThemeSettings.svelte";
   import Button from "../../components/ui/Button.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import Logo from "../../components/ui/Logo.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
   import Toggle from "../../components/ui/Toggle.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
   import TextField from "../../components/ui/TextField.svelte";
@@ -23,6 +22,16 @@
   const offersImport = $derived($launcherImport.groups.length > 0);
   const steps = $derived(["Benvenuto in Legio", "Personalizzazione / Aspetto", "I tuoi giochi", "Come vuoi usare Legio", ...(linux ? ["Compatibilità Linux"] : []), ...(offersImport ? ["Importa da altri launcher"] : []), "Tutto pronto"]);
   const step = $derived(steps.indexOf(stepName));
+  // Shown in the header line of the step it belongs to.
+  const failure = $derived.by((): { message: string; detail?: string; retry: () => void } | null => {
+    if (stepName === "I tuoi giochi" && $launcherImport.scanError !== null) {
+      return { message: t("Impossibile rilevare gli altri launcher.", $language), detail: $launcherImport.scanError, retry: () => void scanLaunchers() };
+    }
+    if (stepName === "Compatibilità Linux" && $onboarding.compatibility !== null && $onboarding.runnersFailed) {
+      return { message: t("Impossibile leggere i runner disponibili.", $language), retry: () => void loadOnboardingCompatibility() };
+    }
+    return null;
+  });
   onMount(() => { void startOnboarding(); void scanLaunchers(); return () => { endOnboardingPreview(); resetLauncherImport(); }; });
   async function moveStep(delta: number) { stepName = steps[step + delta]; await tick(); document.getElementById("onboarding-title")?.focus(); }
 </script>
@@ -42,7 +51,9 @@
       </div>
       <p class="text-sm text-legio-fg-muted">{t("Configurazione iniziale", $language)} · {step + 1} / {steps.length}</p>
       <h1 tabindex="-1" id="onboarding-title" class="mt-2 text-2xl font-semibold text-legio-fg">{t(steps[step], $language)}</h1>
-      <p class="mt-2 text-sm text-legio-fg-muted">{t("Potrai cambiare tutte queste scelte nelle impostazioni.", $language)}</p>
+      <RetryLine failed={failure !== null} message={failure?.message ?? ""} detail={failure?.detail} onRetry={() => failure?.retry()} class="mt-2 text-sm text-legio-fg-muted">
+        <p>{t("Potrai cambiare tutte queste scelte nelle impostazioni.", $language)}</p>
+      </RetryLine>
     </header>
     {#if $onboarding.draft}
       {#if stepName === "Benvenuto in Legio"}
@@ -64,9 +75,6 @@
           <Button label={t("Imposta cartella...", $language)} variant="secondary" onClick={() => void chooseOnboardingDirectory()} />
           <Button label={t("Usa cartella predefinita", $language)} variant="secondary" onClick={() => changeOnboarding({ downloadPath: null })} />
         </div>
-        {#if $launcherImport.scanError !== null}
-          <Callout tone="warning" variant="inline" message={t("Impossibile rilevare gli altri launcher.", $language)} detail={$launcherImport.scanError} onRetry={() => void scanLaunchers()} />
-        {/if}
       {:else if stepName === "Come vuoi usare Legio"}
         {#if $appInfo.data.trayAvailable}
         <Toggle label={t("Riduci nell'area di notifica alla chiusura", $language)} checked={$onboarding.draft.closeToTray} onChange={(checked) => changeOnboarding({ closeToTray: checked })} />
@@ -77,9 +85,10 @@
         <Toggle label={t("Notifica di sistema al termine del download", $language)} checked={$onboarding.draft.downloadNotifications} onChange={(checked) => changeOnboarding({ downloadNotifications: checked })} />
       {:else if stepName === "Compatibilità Linux"}
         <p class="text-sm text-legio-fg">{t("Per i giochi Windows scegli Proton o Wine. Puoi mantenere la selezione automatica e configurare ogni gioco in seguito.", $language)}</p>
-        {#if $onboarding.loading}<p role="status">{t("Caricamento...", $language)}</p>{/if}
-        {#if !$onboarding.loading && $onboarding.compatibility === null}
-          <StateBlock status="error" errorMessage={t("Impossibile leggere i default di compatibilità.", $language)} onRetry={() => void loadOnboardingCompatibility()} />
+        {#if $onboarding.compatibility === null}
+          <RetryLine failed={!$onboarding.loading} message={t("Impossibile leggere i default di compatibilità.", $language)} onRetry={() => void loadOnboardingCompatibility()} class="text-sm text-legio-fg-muted">
+            <p role="status">{t("Caricamento...", $language)}</p>
+          </RetryLine>
         {/if}
         {#if $onboarding.compatibility}
           <SelectField id="onboarding-runner" label={t("Runner", $language)} value={$onboarding.compatibility.runnerPath ?? ""} disabled={$onboarding.loading}
@@ -92,9 +101,7 @@
           </div>
           <Toggle label={t("Log di debug", $language)} checked={$onboarding.compatibility.debugLogging} onChange={(checked) => changeCompatibility({ debugLogging: checked })} />
         {/if}
-        {#if !$onboarding.loading && $onboarding.compatibility !== null && $onboarding.runnersFailed}
-          <Callout tone="warning" variant="inline" message={t("Impossibile leggere i runner disponibili.", $language)} onRetry={() => void loadOnboardingCompatibility()} />
-        {:else if !$onboarding.loading && !$onboarding.runnersFailed && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
+        {#if !$onboarding.loading && !$onboarding.runnersFailed && $onboarding.runners.length === 0}<p class="text-sm text-legio-fg-muted">{t("Nessun runner rilevato. Installa Proton tramite Steam o Wine per avviare giochi Windows.", $language)}</p>{/if}
       {:else if stepName === "Importa da altri launcher"}
         <LauncherImportStep />
       {:else}

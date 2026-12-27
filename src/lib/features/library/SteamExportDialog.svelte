@@ -47,6 +47,7 @@
       if (error !== null) showToast(error, "error");
     }
   });
+  const failing = $derived(loadError !== null || steamRunning || (account !== null && account.error !== null));
   const ready = $derived(account !== null && account.error === null && selected.length > 0 && !steamRunning && !working);
   const status = $derived(accounts === null ? (loadError === null ? "loading" : "error") : accounts.accounts.length === 0 ? "empty" : "ready");
 
@@ -142,6 +143,7 @@
       emptyMessage={t("Nessun account Steam con dati locali trovato su questo dispositivo.", $language)}
       errorMessage={t("Non è stato possibile leggere gli account Steam di questo dispositivo.", $language)}
       onRetry={() => void loadAccounts()}
+      compact
     />
 
     {#if accounts !== null && accounts.accounts.length > 0}
@@ -163,20 +165,26 @@
         </div>
       {/if}
 
-      <!-- The line is always there, so the buttons do not move when its content changes. -->
-      <div class="min-h-lh text-sm">
+      <!-- A failure covers the counts and the note and scrolls inside their room, so the buttons do not move. -->
+      <div class="relative">
+        <div class={["flex flex-col gap-4", failing && "invisible"]}>
+          <p class="min-h-lh text-sm text-legio-fg-muted" role="status">
+            {#if counts !== null}{t("{0} da aggiungere, {1} da aggiornare, {2} già presenti.", $language, [counts.add, counts.update, counts.unchanged])}{/if}
+          </p>
+          <p class="text-xs text-legio-fg-subtle">{t("Legio modifica il file dei collegamenti di Steam e ne conserva una copia di backup accanto al file.", $language)}</p>
+        </div>
+        {#if failing}
+        <div class="absolute inset-0 overflow-y-auto">
         {#if loadError !== null}
           <Callout tone="danger" variant="inline" message={t("Non è stato possibile leggere gli account Steam di questo dispositivo.", $language)} detail={loadError} onRetry={() => void loadAccounts()} />
         {:else if steamRunning}
           <Callout tone="warning" variant="inline" message={t("Chiudi Steam prima di continuare: lo riscriverebbe all'uscita annullando la modifica.", $language)} onRetry={recheck} retryLabel={t("Ricontrolla", $language)} />
         {:else if account !== null && account.error !== null}
           <Callout tone="danger" variant="inline" message={account.error} onRetry={recheck} retryLabel={t("Ricontrolla", $language)} />
-        {:else if counts !== null}
-          <p class="text-legio-fg-muted" role="status">{t("{0} da aggiungere, {1} da aggiornare, {2} già presenti.", $language, [counts.add, counts.update, counts.unchanged])}</p>
+        {/if}
+        </div>
         {/if}
       </div>
-
-      <p class="text-xs text-legio-fg-subtle">{t("Legio modifica il file dei collegamenti di Steam e ne conserva una copia di backup accanto al file.", $language)}</p>
 
       <div class="flex flex-wrap justify-between gap-2">
         {#if account !== null && account.legioShortcuts > 0}

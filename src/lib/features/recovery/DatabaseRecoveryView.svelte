@@ -7,7 +7,7 @@
   import Logo from "../../components/ui/Logo.svelte";
   import Panel from "../../components/ui/Panel.svelte";
   import SelectField from "../../components/ui/SelectField.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { databaseRecovery, loadDatabaseBackups, openDatabaseFolder, restartRecoveredApp, restoreSelectedBackup, selectDatabaseBackup, startWithNewDatabase } from "../../stores/database-recovery";
   import { formatDateTime } from "../../utils/format";
 
@@ -24,8 +24,8 @@
 </script>
 
 {#snippet restart()}
-  <div class="flex flex-wrap items-center gap-3">
-    <Button label={t("Riavvia Legio", $language)} onClick={() => void restartRecoveredApp()} />
+  <div class="flex items-center gap-3">
+    <Button label={t("Riavvia Legio", $language)} class="shrink-0" onClick={() => void restartRecoveredApp()} />
     <p class="text-sm text-legio-fg-muted">{t("Impossibile riavviare Legio.", $language)}</p>
   </div>
 {/snippet}
@@ -46,10 +46,10 @@
       </div>
     </section>
     <Panel title={t("Ripristina un backup", $language)} description={t("Legio salva una copia del database prima di ogni aggiornamento. Il database attuale viene conservato con un nuovo nome e Legio si riavvia.", $language)}>
-      {#if !$databaseRecovery.backupsLoaded}
-        <p class="text-sm text-zinc-400 light:text-zinc-600" role="status">{t("Caricamento...", $language)}</p>
-      {:else if $databaseRecovery.backupsUnavailable}
-        <StateBlock status="error" errorMessage={t("Impossibile leggere i backup.", $language)} onRetry={() => void loadDatabaseBackups()} />
+      {#if !$databaseRecovery.backupsLoaded || $databaseRecovery.backupsUnavailable}
+        <RetryLine failed={$databaseRecovery.backupsLoaded} message={t("Impossibile leggere i backup.", $language)} onRetry={() => void loadDatabaseBackups()} class="text-sm text-zinc-400 light:text-zinc-600">
+          <p role="status">{t("Caricamento...", $language)}</p>
+        </RetryLine>
       {:else if backupOptions.length === 0}
         <p class="text-sm text-zinc-400 light:text-zinc-600">{t("Nessun backup disponibile.", $language)}</p>
       {:else}

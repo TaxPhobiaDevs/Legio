@@ -6,7 +6,7 @@
   import SettingsGroup from "../../components/ui/SettingsGroup.svelte";
   import SettingsRow from "../../components/ui/SettingsRow.svelte";
   import Skeleton from "../../components/ui/Skeleton.svelte";
-  import StateBlock from "../../components/ui/StateBlock.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { clearModCache, getModCacheUsage, type ModCacheUsage } from "../../services/modding";
   import { resetCatalogs } from "../../stores/modding";
   import { showToast } from "../../stores/toast";
@@ -56,20 +56,18 @@
 </script>
 
 <SettingsGroup icon="mods" title={t("Mod", $language)}>
-  {#if !loadFailed || usage !== null}
-    {#each rows as row (row.kind)}
-      <SettingsRow label="{row.title} · {formatBytes(row.bytes, $language)}" description={row.description}>
-        <Button label={t("Elimina", $language)} variant="danger-soft" size="sm" disabled={row.bytes === 0} onClick={() => ask(row)} />
-      </SettingsRow>
-    {:else}
+  {#each rows as row (row.kind)}
+    <SettingsRow label="{row.title} · {formatBytes(row.bytes, $language)}" description={row.description}>
+      <Button label={t("Elimina", $language)} variant="danger-soft" size="sm" disabled={row.bytes === 0} onClick={() => ask(row)} />
+    </SettingsRow>
+  {:else}
+    <RetryLine failed={loadFailed} message={t("Impossibile leggere lo spazio occupato dalle mod.", $language)} onRetry={() => void loadUsage()} class="text-sm text-legio-fg-muted">
       <div class="flex flex-col gap-rhythm-row" role="status" aria-busy="true">
         <span class="sr-only">{t("Caricamento...", $language)}</span>
         {#each [0, 1, 2] as placeholder (placeholder)}<Skeleton class="h-10" />{/each}
       </div>
-    {/each}
-  {:else}
-    <StateBlock status="error" errorMessage={t("Impossibile leggere lo spazio occupato dalle mod.", $language)} onRetry={() => void loadUsage()} />
-  {/if}
+    </RetryLine>
+  {/each}
 </SettingsGroup>
 
 <ConfirmDialog

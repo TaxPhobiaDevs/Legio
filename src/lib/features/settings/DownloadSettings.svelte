@@ -7,7 +7,7 @@
   import ResetSetting from "../../components/ui/ResetSetting.svelte";
   import TextField from "../../components/ui/TextField.svelte";
   import ToggleSetting from "../../components/ui/ToggleSetting.svelte";
-  import Callout from "../../components/ui/Callout.svelte";
+  import RetryLine from "../../components/ui/RetryLine.svelte";
   import { defaultSettings, settings, updateSettings as saveChanges } from "../../stores/settings";
   import { toMessage } from "../../utils/errors";
   import {
@@ -92,11 +92,9 @@
           <span class="text-sm text-legio-fg-muted">{t("MB/s", $language)}</span>
         </div>
       </div>
-      {#if $bandwidthLimit.status === "error"}
-        <Callout tone="danger" variant="inline" message={t("Impossibile leggere il limite di banda.", $language)} detail={$bandwidthLimit.error} onRetry={() => void bandwidthLimit.reload()} />
-      {:else}
-        <p class="text-xs text-legio-fg-muted">{t("Il limite viene applicato subito e riportato al prossimo avvio.", $language)}</p>
-      {/if}
+      <RetryLine failed={$bandwidthLimit.status === "error"} message={t("Impossibile leggere il limite di banda.", $language)} detail={$bandwidthLimit.error} onRetry={() => void bandwidthLimit.reload()} class="text-xs text-legio-fg-muted">
+        <p>{t("Il limite viene applicato subito e riportato al prossimo avvio.", $language)}</p>
+      </RetryLine>
     </div>
   </SettingsGroup>
 

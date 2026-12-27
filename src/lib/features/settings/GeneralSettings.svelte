@@ -83,9 +83,9 @@
           <Button label={t("Cosa c'è di nuovo", $language)} variant="secondary" onClick={() => openReleaseNotes({ version: $updateState.version ?? "", notes: $updateState.notes ?? "" })} />
         {/if}
         {#if $updateState.restartRequired}
-          <Button label={t("Riavvia Legio", $language)} onClick={() => void restartUpdatedApp()} />
+          <Button label={t("Riavvia Legio", $language)} class="min-w-40" onClick={() => void restartUpdatedApp()} />
         {:else if !$updateState.aur}
-          <Button label={$updateState.installing ? t("Installazione...", $language) : t("Installa e riavvia", $language)} disabled={$updateState.installing} onClick={() => { if ($updateState.version) void installAppUpdate($updateState.version); }} />
+          <Button label={$updateState.installing ? t("Installazione...", $language) : t("Installa e riavvia", $language)} class="min-w-40" disabled={$updateState.installing} onClick={() => { if ($updateState.version) void installAppUpdate($updateState.version); }} />
         {/if}
       {/if}
     </div>

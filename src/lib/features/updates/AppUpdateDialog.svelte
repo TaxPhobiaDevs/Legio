@@ -48,9 +48,9 @@
     <div class="flex justify-end gap-2">
       <Button label={t("Più tardi", $language)} variant="secondary" disabled={$updateState.installing} onClick={dismiss} />
       {#if $updateState.restartRequired}
-        <Button label={t("Riavvia Legio", $language)} onClick={() => void restartUpdatedApp()} />
+        <Button label={t("Riavvia Legio", $language)} class="min-w-40" onClick={() => void restartUpdatedApp()} />
       {:else if canInstall && shown}
-        <Button label={$updateState.installing ? t("Installazione...", $language) : t("Aggiorna ora", $language)} disabled={$updateState.installing} onClick={() => void install()} />
+        <Button label={$updateState.installing ? t("Installazione...", $language) : t("Aggiorna ora", $language)} class="min-w-40" disabled={$updateState.installing} onClick={() => void install()} />
       {/if}
     </div>
   {/snippet}

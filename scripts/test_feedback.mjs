@@ -123,6 +123,28 @@ test("a toast dismissed under the pointer does not pause the next one", async ()
   } finally { clearNotices(); clock.restore(); delete document.elementFromPoint; await unmount(instance); target.remove(); }
 });
 
+test("a tap ends the hover pause", async () => {
+  const component = (await import(await load("src/lib/components/ui/ToastNotice.svelte"))).default;
+  const target = document.createElement("div"); document.body.append(target);
+  const instance = mount(component, { target });
+  const clock = fakeClock();
+  try {
+    flushSync(() => notices.showToast("Hovered"));
+    const item = target.querySelector("[data-toast-id]");
+    document.elementFromPoint = () => item;
+    // jsdom has no PointerEvent.
+    const over = (pointerType) => Object.assign(new window.MouseEvent("pointerover", { bubbles: true, clientX: 5, clientY: 5 }), { pointerType });
+    item.dispatchEvent(over("mouse"));
+    flushSync();
+    clock.advance(6000);
+    assert.deepEqual(shownMessages(), ["Hovered"]);
+    item.dispatchEvent(over("touch"));
+    flushSync();
+    clock.advance(5000);
+    assert.deepEqual(shownMessages(), []);
+  } finally { clearNotices(); clock.restore(); delete document.elementFromPoint; await unmount(instance); target.remove(); }
+});
+
 test("an imported game with an icon warning closes the add dialog and reports successful addition", async () => {
   const game = { id: "manual", name: "My game", steamAppId: 400, executablePath: "/games/game.exe", steamInstallPath: null };
   const games = writable({ data: [] });
