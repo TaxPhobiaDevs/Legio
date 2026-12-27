@@ -8,7 +8,7 @@ use crate::{commands::run_blocking, database::DatabaseState};
 // Fixed release whose asset the pipeline refreshes on every release, stable ones included,
 // so a preview user is never offered less than the newest stable version.
 const PREVIEW_MANIFEST: &str =
-    "https://github.com/fraa2a/Legio/releases/download/preview-channel/latest-preview.json";
+    "https://github.com/TaxPhobiaDevs/Legio/releases/download/preview-channel/latest-preview.json";
 
 /// Same shape as the updater plugin's own `check` result, so the plugin's JS `Update` wraps it.
 #[derive(Serialize)]
