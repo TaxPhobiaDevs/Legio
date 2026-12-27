@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { t, language } from "../../i18n";
   import type { Game } from "../../services/local-state";
   import type { GameLaunchState } from "../../services/steam-accounts";
@@ -26,6 +26,7 @@
     revealOnHover = false,
     menuAbove = false,
     class: className = "",
+    lastSegment,
     onPlay,
     onCancel,
     onStop,
@@ -41,6 +42,8 @@
     revealOnHover?: boolean;
     menuAbove?: boolean;
     class?: string;
+    // Closes the control when the game has no update to offer or install.
+    lastSegment?: Snippet<[running: boolean, alone: boolean]>;
     // A null profile is the game's base settings.
     onPlay: (game: Game, profile?: LaunchProfileChoice) => void | Promise<void>;
     onCancel: (game: Game) => void;
@@ -65,6 +68,7 @@
   const update = $derived($gameUpdatesByGameId.get(game.id));
   const updateJob = $derived(findUpdateJob($downloads.data, game.id, update));
   const hasUpdatePart = $derived(update !== undefined || updateJob !== undefined);
+  const hasLastPart = $derived(hasUpdatePart || lastSegment !== undefined);
   const split = $derived(status === "idle" && profiles.length > 0 && !revealOnHover);
 
   onMount(() => { void gameUpdates.load(); });
@@ -84,15 +88,19 @@
   }
 </script>
 
-{#snippet updatePart()}
-  <GameUpdateButton gameId={game.id} {update} job={updateJob} running={status !== "idle"} alone={!launchable} />
+{#snippet lastPart()}
+  {#if hasUpdatePart}
+    <GameUpdateButton gameId={game.id} {update} job={updateJob} running={status !== "idle"} alone={!launchable} />
+  {:else}
+    {@render lastSegment?.(status !== "idle", !launchable)}
+  {/if}
 {/snippet}
 
 <!-- The width comes from the caller and stays the same in every state. -->
-{#if launchable || hasUpdatePart}
+{#if launchable || hasLastPart}
   <div class="flex shrink-0 {className}">
     {#if !launchable}
-      {@render updatePart()}
+      {@render lastPart()}
     {:else if split}
       <LaunchProfileSplit
         label={playLabel}
@@ -104,7 +112,7 @@
         {menuAbove}
         disabled={actionPending}
         onPlay={(profileId) => void play(profileId)}
-        trailing={hasUpdatePart ? updatePart : undefined}
+        trailing={hasLastPart ? lastPart : undefined}
       />
     {:else}
       <!-- One button for every state, so the color transitions instead of switching. -->
@@ -113,13 +121,13 @@
         variant={actionVariant}
         {shape}
         {size}
-        class="relative min-w-0 flex-1 leading-tight duration-(--legio-motion-slow) focus-visible:z-10 {hasUpdatePart ? 'rounded-e-none px-2!' : ''} {hasUpdatePart && launch?.steamWait ? 'text-sm!' : ''} {status === 'idle' && revealOnHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : ''}"
+        class="relative min-w-0 flex-1 leading-tight duration-(--legio-motion-slow) focus-visible:z-10 {hasLastPart ? 'rounded-e-none px-2!' : ''} {hasLastPart && launch?.steamWait ? 'text-sm!' : ''} {status === 'idle' && revealOnHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : ''}"
         disabled={status === "idle" ? actionPending : status === "launching" ? cancelPending : actionPending}
         onClick={() => (status === "idle" ? void onPlay(game) : status === "launching" ? onCancel(game) : onStop(game))}
       >
         <Icon name={status === "idle" ? "play" : status === "launching" ? "close" : "stop"} size={iconSize} />
       </Button>
-      {#if hasUpdatePart}{@render updatePart()}{/if}
+      {#if hasLastPart}{@render lastPart()}{/if}
     {/if}
   </div>
 {/if}

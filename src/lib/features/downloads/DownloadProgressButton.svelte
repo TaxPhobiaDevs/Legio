@@ -11,7 +11,7 @@
   } = $props();
 </script>
 
-<Button {label} variant="download" size="hero" class="relative w-60 overflow-hidden" {onClick}>
+<Button {label} variant="download" size="hero" class="relative w-84 overflow-hidden" {onClick}>
   <Icon name="download" size="xl" />
   <ProgressBar variant="button" {value} label={progressLabel} />
 </Button>

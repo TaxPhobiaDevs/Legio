@@ -2,8 +2,9 @@ use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::commands::run_blocking;
 use crate::database::{Database, DatabaseState, database_error};
-use crate::download_queue::{DownloadQueueState, store};
+use crate::download_queue::{DownloadQueueState, RequestedRelease, store};
 use crate::legio_source::{Manifest, SourceEntry};
 use crate::source_catalog::SourceCatalog;
 use std::{collections::HashMap, sync::Arc};
@@ -83,6 +84,26 @@ pub(crate) fn record_install_on(
     Ok(())
 }
 
+/// The source release a library game was installed from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InstalledRelease {
+    pub game_id: String,
+    pub source_id: String,
+    pub entry_id: String,
+    pub installed_version: String,
+    pub steam_app_id: u32,
+    pub accepted_unverified: bool,
+}
+
+fn installed_releases(database: &Database) -> Result<Vec<InstalledRelease>, String> {
+    database.with_connection(|connection| {
+        let mut query = connection.prepare("SELECT i.game_id, i.source_id, i.entry_id, i.installed_version, g.steam_app_id, i.accepted_unverified
+            FROM game_source_installs i JOIN games g ON g.id = i.game_id WHERE i.entry_id IS NOT NULL AND g.steam_app_id IS NOT NULL AND g.steam_install_path IS NULL").map_err(database_error)?;
+        query.query_map([], |row| Ok(InstalledRelease { game_id: row.get(0)?, source_id: row.get(1)?, entry_id: row.get(2)?, installed_version: row.get(3)?, steam_app_id: row.get(4)?, accepted_unverified: row.get(5)? })).map_err(database_error)?.collect::<Result<_,_>>().map_err(database_error)
+    })
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GameUpdate {
@@ -104,11 +125,7 @@ pub(crate) fn list(database: &Database) -> Result<Vec<GameUpdate>, String> {
 }
 
 fn list_in(database: &Database, origins: &[Origin]) -> Result<Vec<GameUpdate>, String> {
-    let installs: Vec<(String, String, String, String, u32, bool)> = database.with_connection(|connection| {
-        let mut query = connection.prepare("SELECT i.game_id, i.source_id, i.entry_id, i.installed_version, g.steam_app_id, i.accepted_unverified
-            FROM game_source_installs i JOIN games g ON g.id = i.game_id WHERE i.entry_id IS NOT NULL AND g.steam_app_id IS NOT NULL AND g.steam_install_path IS NULL").map_err(database_error)?;
-        query.query_map([], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?))).map_err(database_error)?.collect::<Result<_,_>>().map_err(database_error)
-    })?;
+    let installs = installed_releases(database)?;
     let mut releases = HashMap::new();
     for source in origins {
         if !source.manifest.support_game_updates {
@@ -129,7 +146,15 @@ fn list_in(database: &Database, origins: &[Origin]) -> Result<Vec<GameUpdate>, S
         }
     }
     let mut updates = Vec::new();
-    for (game_id, source_id, entry_id, installed_version, app_id, accepted_unverified) in installs {
+    for InstalledRelease {
+        game_id,
+        source_id,
+        entry_id,
+        installed_version,
+        steam_app_id: app_id,
+        accepted_unverified,
+    } in installs
+    {
         if let Some((source, entry, verified)) = releases
             .get(&(source_id.as_str(), entry_id.as_str(), app_id))
             .copied()
@@ -208,6 +233,35 @@ pub(crate) async fn list_game_updates(app: AppHandle) -> Result<Vec<GameUpdate>,
         .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+pub(crate) async fn list_installed_releases(
+    app: AppHandle,
+) -> Result<Vec<InstalledRelease>, String> {
+    crate::startup_recovery::wait(&app).await?;
+    run_blocking("Installed release list", move || {
+        installed_releases(app.state::<DatabaseState>().database()?)
+    })
+    .await
+}
+
+fn find_entry<'a>(
+    origins: &'a [Origin],
+    source_id: &str,
+    entry_id: &str,
+) -> Result<&'a SourceEntry, String> {
+    let origin = origins
+        .iter()
+        .find(|source| source.id == source_id)
+        .ok_or("Source is no longer installed")?;
+    origin
+        .manifest
+        .verified
+        .iter()
+        .chain(&origin.manifest.unverified)
+        .find(|entry| entry.id.as_deref() == Some(entry_id))
+        .ok_or_else(|| "Release is no longer available".to_owned())
+}
+
 pub(crate) fn enqueue(
     database: &Database,
     queue: &DownloadQueueState,
@@ -251,17 +305,7 @@ fn enqueue_update(
     {
         return Ok((id.clone(), None));
     }
-    let origin = origins
-        .iter()
-        .find(|source| source.id == update.source_id)
-        .ok_or("Source is no longer installed")?;
-    let entry = origin
-        .manifest
-        .verified
-        .iter()
-        .chain(&origin.manifest.unverified)
-        .find(|entry| entry.id.as_deref() == Some(&update.entry_id))
-        .ok_or("Release is no longer available")?;
+    let entry = find_entry(origins, &update.source_id, &update.entry_id)?;
     let offer = crate::download_queue::DownloadOffer::resolve_in(
         origins,
         update.steam_app_id,
@@ -321,6 +365,84 @@ pub(crate) async fn queue_game_update(
     .map_err(|error| error.to_string())??;
     crate::download_queue::kick(worker);
     Ok(result)
+}
+
+/// The release a game was installed from, while its source still publishes that version.
+fn reinstall_request(
+    database: &Database,
+    game_id: &str,
+    accept_unverified: bool,
+) -> Result<RequestedRelease, String> {
+    let install = installed_releases(database)?
+        .into_iter()
+        .find(|install| install.game_id == game_id)
+        .ok_or("This game was not installed from a source")?;
+    let origins = sources(database)?;
+    let entry = find_entry(&origins, &install.source_id, &install.entry_id)?;
+    if entry.release.version != install.installed_version {
+        return Err("The source no longer publishes the installed version".to_owned());
+    }
+    Ok(RequestedRelease {
+        steam_app_id: install.steam_app_id,
+        download_url: entry.download.url.clone(),
+        release_version: install.installed_version,
+        accept_unverified,
+        source_id: Some(install.source_id),
+        release_id: Some(install.entry_id),
+    })
+}
+
+/// Downloads the installed release again as an update of the same game.
+#[tauri::command]
+pub(crate) async fn queue_game_reinstall(
+    app: AppHandle,
+    game_id: String,
+    accept_unverified: bool,
+    preferred_uri: Option<String>,
+) -> Result<(), String> {
+    crate::startup_recovery::wait(&app).await?;
+    let reader = app.clone();
+    let requested_game = game_id.clone();
+    let release = run_blocking("Reinstall lookup", move || {
+        reinstall_request(
+            reader.state::<DatabaseState>().database()?,
+            &requested_game,
+            accept_unverified,
+        )
+    })
+    .await?;
+    let offer = crate::download_queue::resolve_download_offer(&app, release, preferred_uri).await?;
+    let worker = app.clone();
+    run_blocking("Reinstall", move || {
+        app.state::<crate::queue_shutdown::QueueShutdownState>()
+            .admit_work(|| {
+                app.state::<DownloadQueueState>().directory()?;
+                let state = app.state::<DatabaseState>();
+                let database = state.database()?;
+                let manager = app.state::<crate::game_lifecycle::GameLaunchManager>();
+                let _operation = manager.operation()?;
+                manager.require_modifiable(database, &game_id)?;
+                if store::open_update(database, &game_id)?.is_some() {
+                    return Err("This game already has an update in the download queue".to_owned());
+                }
+                let job = crate::download_queue::enqueue(
+                    database,
+                    crate::download_queue::NewDownload {
+                        offer,
+                        update: Some(crate::download_queue::UpdateTarget {
+                            game_id: &game_id,
+                            automatic: false,
+                            replaces: None,
+                        }),
+                        library_id: None,
+                    },
+                )?;
+                crate::download_policy::manual_start(database, &manager, job.id())
+            })
+    })
+    .await?;
+    crate::download_queue::kick(worker);
+    Ok(())
 }
 
 fn attempt_automatic_updates<T>(
@@ -646,6 +768,25 @@ mod tests {
             .unwrap();
         assert_ne!(replace(&database, &queue, &game, false), new);
         assert!(!stage.exists());
+        drop(database);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reinstall_requires_the_installed_version() {
+        // The source publishes version 2 and the game was installed from version 1.
+        let (root, database, game, _) = update_fixture();
+        assert!(reinstall_request(&database, &game, false).is_err());
+        database
+            .with_connection(|c| {
+                c.execute("UPDATE game_source_installs SET installed_version='2'", [])
+                    .map_err(database_error)?;
+                Ok(())
+            })
+            .unwrap();
+        let release = reinstall_request(&database, &game, false).unwrap();
+        assert_eq!(release.release_version, "2");
+        assert_eq!(release.release_id.as_deref(), Some("portal-onlinefix"));
         drop(database);
         std::fs::remove_dir_all(root).unwrap();
     }

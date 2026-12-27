@@ -106,6 +106,8 @@ fn main() {
             "queue_download",
             "list_game_updates",
             "queue_game_update",
+            "list_installed_releases",
+            "queue_game_reinstall",
             "pause_download",
             "resume_download",
             "retry_download",

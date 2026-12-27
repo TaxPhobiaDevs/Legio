@@ -29,3 +29,18 @@ test("releases sharing a source URL keep separate link results", async () => {
   ];
   assert.deepEqual(releaseLinksFor(entry, links)?.uris, links[1].uris);
 });
+
+test("an installed game matches only its exact release", async () => {
+  const { load } = createModuleLoader({});
+  const { installedGameFor } = await import(await load("src/lib/features/store/store-release-model.ts"));
+  const entry = { id: "release", sourceId: "one", steamAppId: 400, name: "Portal", release: { version: "1" }, download: { url: "https://example.test/file.zip" } };
+  const install = (gameId, changes = {}) => ({ gameId, sourceId: "one", entryId: "release", installedVersion: "1", ...changes });
+  const games = ["old", "recent", "never"].map(id => ({ id, steamAppId: 400 }));
+  const playtime = new Map([["old", { lastPlayedAt: 1 }], ["recent", { lastPlayedAt: 2 }]]);
+  const find = (installs, target = entry) => installedGameFor(target, installs, games, playtime)?.id ?? null;
+  assert.equal(find(games.map(game => install(game.id))), "recent");
+  assert.equal(find([install("never")]), "never");
+  for (const changes of [{ sourceId: "two" }, { entryId: "other" }, { installedVersion: "2" }]) assert.equal(find([install("old", changes)]), null);
+  assert.equal(find([install("removed")]), null);
+  assert.equal(find([install("old")], { ...entry, id: null }), null);
+});

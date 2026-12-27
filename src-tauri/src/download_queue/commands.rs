@@ -46,16 +46,16 @@ pub async fn list_downloads(app: AppHandle) -> Result<DownloadQueueSnapshot, Str
     .await
 }
 
-struct RequestedRelease {
-    steam_app_id: u32,
-    download_url: String,
-    release_version: String,
-    accept_unverified: bool,
-    source_id: Option<String>,
-    release_id: Option<String>,
+pub(crate) struct RequestedRelease {
+    pub steam_app_id: u32,
+    pub download_url: String,
+    pub release_version: String,
+    pub accept_unverified: bool,
+    pub source_id: Option<String>,
+    pub release_id: Option<String>,
 }
 
-async fn resolve_download_offer(
+pub(crate) async fn resolve_download_offer(
     app: &AppHandle,
     release: RequestedRelease,
     preferred_uri: Option<String>,
