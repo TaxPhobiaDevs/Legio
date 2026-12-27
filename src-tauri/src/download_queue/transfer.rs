@@ -19,10 +19,10 @@ use crate::{
 };
 
 #[derive(Debug, Clone)]
-pub(super) struct Transfer {
+pub(crate) struct Transfer {
     pub(super) id: String,
-    pub(super) url: String,
-    pub(super) size: u64,
+    pub(crate) url: String,
+    pub(crate) size: u64,
     pub(super) etag: Option<String>,
     pub(super) plain_http: PlainHttp,
 }
@@ -50,16 +50,16 @@ impl LinkResolver for HttpLinks<'_> {
 }
 
 /// Bytes of the whole job written so far, with the validator a restart resumes with.
-pub(super) struct Progress<'a> {
-    pub(super) bytes: u64,
-    pub(super) speed: u64,
-    pub(super) remaining_seconds: Option<u64>,
-    pub(super) etag: Option<&'a str>,
+pub(crate) struct Progress<'a> {
+    pub(crate) bytes: u64,
+    pub(crate) speed: u64,
+    pub(crate) remaining_seconds: Option<u64>,
+    pub(crate) etag: Option<&'a str>,
 }
 
 /// Keeps what a transfer learns. Each record fails with [`TransferError::Stopped`]
 /// once the job no longer belongs to the transfer.
-pub(super) trait TransferRecorder {
+pub(crate) trait TransferRecorder {
     /// Records the mirror plan and the link in use; `reset` clears the progress.
     async fn save_links(
         &self,
@@ -75,8 +75,8 @@ pub(super) trait TransferRecorder {
 }
 
 /// The bandwidth cap in bytes per second (0 for none) and the signal for its changes.
-pub(super) struct Bandwidth<'a> {
-    pub(super) limit: &'a AtomicU64,
+pub(crate) struct Bandwidth<'a> {
+    pub(crate) limit: &'a AtomicU64,
     pub(super) changed: &'a Notify,
 }
 
@@ -199,7 +199,7 @@ impl RecentSpeed {
 
 /// Decides whether a failed transfer waits, tries another link or fails.
 #[derive(Debug)]
-pub(super) enum TransferError {
+pub(crate) enum TransferError {
     Stopped,
     /// The partial file cannot be used, so other links would fail the same way.
     Local(String),
@@ -404,6 +404,23 @@ async fn transfer_once<L: LinkResolver, R: TransferRecorder>(
         }
     } else if is_complete(&context.files.path("archive"), job.size).await {
         return Ok(());
+    }
+    if matches!(
+        crate::download_resolver::classify(&job.url),
+        Ok(crate::download_resolver::Provider::Torrent)
+    ) {
+        let work_dir = context.files.path("torrent");
+        let finished = context.files.path("archive");
+        return crate::magnet_download::download(
+            job,
+            &work_dir,
+            &finished,
+            context.published_size,
+            &context.bandwidth,
+            context.recorder,
+            stopped,
+        )
+        .await;
     }
     let resolved = tokio::select! {
         biased;

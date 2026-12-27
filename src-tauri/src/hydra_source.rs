@@ -32,6 +32,25 @@ pub(crate) struct HydraSource {
     pub diagnostics: ImportDiagnostics,
 }
 
+pub(crate) fn is_magnet_uri(uri: &str) -> bool {
+    if uri.len() > 8192 || uri.chars().any(char::is_control) {
+        return false;
+    }
+    let Ok(url) = reqwest::Url::parse(uri) else {
+        return false;
+    };
+    url.scheme() == "magnet"
+        && url.query_pairs().any(|(key, value)| {
+            key == "xt"
+                && (value
+                    .strip_prefix("urn:btih:")
+                    .is_some_and(|rest| !rest.is_empty())
+                    || value
+                        .strip_prefix("urn:btmh:")
+                        .is_some_and(|rest| !rest.is_empty()))
+        })
+}
+
 pub(crate) fn valid_uri(uri: &str) -> bool {
     if uri.len() > 8192 || uri.chars().any(char::is_control) {
         return false;
@@ -45,9 +64,7 @@ pub(crate) fn valid_uri(uri: &str) -> bool {
                 && url.username().is_empty()
                 && url.password().is_none()
         }
-        "magnet" => url.query_pairs().any(|(key, value)| {
-            key == "xt" && (value.starts_with("urn:btih:") || value.starts_with("urn:btmh:"))
-        }),
+        "magnet" => is_magnet_uri(uri),
         _ => false,
     }
 }
@@ -216,7 +233,7 @@ mod tests {
         let source = parse(br#"{"name":"SteamGG","downloads":[{"title":"Hidden","uris":["https://datanodes.to/a","https://vikingfile.com/f/a","https://filekeeper.net/a/game.zip","https://akirabox.com/a/file"]},{"title":"Visible","uris":["magnet:?xt=urn:btih:abc","https://example.test/first.zip","https://gofile.io/d/second","file:///wrong"]}]}"#).unwrap();
         assert_eq!(source.downloads.len(), 2);
         assert_eq!(source.downloads[1].title, "Visible");
-        assert_eq!(source.diagnostics.unsupported, 6);
+        assert_eq!(source.diagnostics.unsupported, 5);
         assert_eq!(
             source.downloads[1].uris,
             vec![

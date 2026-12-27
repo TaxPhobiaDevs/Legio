@@ -267,6 +267,16 @@ pub fn validate_manifest_url(url: &str) -> Result<Url, ManifestError> {
 }
 
 fn validate_archive_url(url: &str, field: &str) -> Result<(), ManifestError> {
+    if url.starts_with("magnet:") {
+        if crate::hydra_source::is_magnet_uri(url) {
+            return Ok(());
+        }
+        return Err(ManifestError::new(
+            ManifestErrorKind::InvalidUrl,
+            field,
+            "magnet link must include a valid btih or btmh xt parameter",
+        ));
+    }
     let parsed = Url::parse(url).map_err(|_| {
         ManifestError::new(ManifestErrorKind::InvalidUrl, field, "invalid archive URL")
     })?;
@@ -279,7 +289,7 @@ fn validate_archive_url(url: &str, field: &str) -> Result<(), ManifestError> {
         return Err(ManifestError::new(
             ManifestErrorKind::InvalidUrl,
             field,
-            "archive must be an HTTP or HTTPS URL without credentials or fragment",
+            "archive must be an HTTP/HTTPS URL without credentials or fragment, or a valid magnet link",
         ));
     }
     if !crate::public_address::is_public_host(&parsed) {
@@ -366,6 +376,17 @@ mod tests {
 
     fn parse(value: Value) -> Result<Manifest, ManifestError> {
         parse_manifest(&serde_json::to_vec(&value).unwrap())
+    }
+
+    #[test]
+    fn accepts_valid_magnet_urls_and_rejects_invalid_ones() {
+        let mut document = valid();
+        document["verified"][0]["download"]["url"] = json!("magnet:?xt=urn:btih:abc123");
+        assert!(parse(document.clone()).is_ok());
+        document["verified"][0]["download"]["url"] = json!("magnet:?xt=urn:btmh:1220abc123");
+        assert!(parse(document.clone()).is_ok());
+        document["verified"][0]["download"]["url"] = json!("magnet:?dn=missing-xt");
+        assert!(parse(document).is_err());
     }
 
     #[test]

@@ -151,8 +151,11 @@ pub(crate) fn classify(uri: &str) -> Result<Provider, String> {
         return Err("Invalid download URI".into());
     }
     let url = Url::parse(uri).map_err(|_| "Invalid download URL")?;
-    if url.scheme() == "magnet" || url.path().to_lowercase().ends_with(".torrent") {
+    if url.scheme() == "magnet" {
         return Ok(Provider::Torrent);
+    }
+    if url.path().to_lowercase().ends_with(".torrent") {
+        return Ok(Provider::Unsupported);
     }
     if crate::hydra_source::paid_or_backend_only(uri) {
         return Ok(Provider::Unsupported);
@@ -459,7 +462,9 @@ pub(crate) async fn resolve(
         Provider::Gofile => return resolve_gofile(client, uri).await,
         Provider::OneFichier => return crate::one_fichier::resolve(client, uri).await,
         Provider::Buzzheavier => return crate::buzzheavier::resolve(client, uri).await,
-        Provider::Torrent => return Err("Torrent engine is not available in this build".into()),
+        Provider::Torrent => {
+            return Err("Magnet links are handled directly by the torrent downloader".into());
+        }
         Provider::Unsupported => {
             return Err(
                 "This host requires an unsupported account or Hydra backend service".into(),

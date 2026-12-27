@@ -28,7 +28,7 @@ pub(crate) mod store;
 mod test_support;
 #[cfg(test)]
 mod tests;
-mod transfer;
+pub(crate) mod transfer;
 
 // A glob re-export keeps each Tauri command and its generated handler macro
 // reachable at `download_queue::<command>`.
