@@ -38,6 +38,7 @@ mod download_queue;
 mod download_resolver;
 mod download_selection;
 mod download_space;
+mod filekeeper;
 mod filesystem_copy;
 mod finalize_install;
 mod folder_size;

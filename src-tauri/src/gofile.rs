@@ -8,7 +8,7 @@ use serde::{
     de::{MapAccess, Visitor},
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc, LazyLock, OnceLock,
@@ -32,11 +32,16 @@ static SCRIPT_PATTERN: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     regex::Regex::new(r#"(?i)<script[^>]+src=["']([^"']*wt[^"'/]*\.js)["']"#).ok()
 });
 
+const ALTERNATE_CDN_BASE_URL: &str = "https://gofilecdn.eu.cc";
+const ALTERNATE_CDN_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const ALTERNATE_CDN_PROBE_TTL: Duration = Duration::from_secs(15);
+
 #[derive(Default)]
 struct Session {
     token: Option<String>,
     secret: Option<(String, Instant)>,
     generation: u64,
+    alternate_probes: HashMap<String, (Option<String>, Instant)>,
 }
 #[derive(Serialize, Deserialize)]
 struct GuestCache {
@@ -743,6 +748,70 @@ async fn official(
     Ok(files)
 }
 
+async fn probe_alternate_cdn(client: &Client, id: &str) -> Option<String> {
+    let url = format!("{ALTERNATE_CDN_BASE_URL}/{id}");
+    let mut headers = HeaderMap::new();
+    headers.insert("user-agent", HeaderValue::from_static(USER_AGENT));
+    headers.insert("accept", HeaderValue::from_static("*/*"));
+    headers.insert("range", HeaderValue::from_static("bytes=0-0"));
+    let response = client
+        .get(&url)
+        .headers(headers)
+        .timeout(ALTERNATE_CDN_PROBE_TIMEOUT)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let is_error_body = [
+        "text/html",
+        "application/xhtml",
+        "text/plain",
+        "application/json",
+    ]
+    .iter()
+    .any(|kind| content_type.contains(kind));
+    if is_error_body {
+        return None;
+    }
+    Some(url)
+}
+
+async fn alternate_cdn_link(client: &Client, id: &str) -> Option<String> {
+    {
+        let state = STATE
+            .get_or_init(|| AsyncMutex::new(Session::default()))
+            .lock()
+            .await;
+        if let Some((result, expires)) = state.alternate_probes.get(id)
+            && *expires > Instant::now()
+        {
+            return result.clone();
+        }
+    }
+    let result = probe_alternate_cdn(client, id).await;
+    let mut state = STATE
+        .get_or_init(|| AsyncMutex::new(Session::default()))
+        .lock()
+        .await;
+    let now = Instant::now();
+    state.alternate_probes.insert(
+        id.to_owned(),
+        (result.clone(), now + ALTERNATE_CDN_PROBE_TTL),
+    );
+    state
+        .alternate_probes
+        .retain(|_, (_, expires)| *expires > now);
+    result
+}
+
 pub(crate) async fn resolve(
     client: &Client,
     id: &str,
@@ -751,10 +820,26 @@ pub(crate) async fn resolve(
     if !valid_id(id) {
         return Err("Invalid GoFile content ID".into());
     }
-    let files = tokio::time::timeout(Duration::from_secs(120), official(client, id, password))
-        .await
-        .map_err(|_| ResolveError::Network("GoFile resolution timed out".to_owned()))??;
-    Ok(ResolvedDownload { files })
+    let official_result =
+        tokio::time::timeout(Duration::from_secs(120), official(client, id, password))
+            .await
+            .map_err(|_| ResolveError::Network("GoFile resolution timed out".to_owned()))
+            .and_then(|result| result.map_err(ResolveError::from));
+    match official_result {
+        Ok(files) => Ok(ResolvedDownload { files }),
+        Err(error) => {
+            if let Some(alternate) = alternate_cdn_link(client, id).await {
+                return Ok(ResolvedDownload {
+                    files: vec![ResolvedFile {
+                        url: alternate,
+                        name: None,
+                        headers: HeaderMap::new(),
+                    }],
+                });
+            }
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]

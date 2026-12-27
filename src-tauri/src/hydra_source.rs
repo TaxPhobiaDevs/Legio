@@ -80,6 +80,7 @@ pub(crate) fn paid_or_backend_only(uri: &str) -> bool {
             "premiumize.me",
             "torbox.app",
             "vikingfile.com",
+            "vik1ngfile.site",
             "datanodes.to",
         ]
         .iter()
@@ -230,7 +231,7 @@ mod tests {
 
     #[test]
     fn unsupported_links_are_preserved_for_diagnostics() {
-        let source = parse(br#"{"name":"SteamGG","downloads":[{"title":"Hidden","uris":["https://datanodes.to/a","https://vikingfile.com/f/a","https://filekeeper.net/a/game.zip","https://akirabox.com/a/file"]},{"title":"Visible","uris":["magnet:?xt=urn:btih:abc","https://example.test/first.zip","https://gofile.io/d/second","file:///wrong"]}]}"#).unwrap();
+        let source = parse(br#"{"name":"SteamGG","downloads":[{"title":"Hidden","uris":["https://datanodes.to/a","https://vikingfile.com/f/a","https://vik1ngfile.site/f/a","https://filekeeper.net/a/game.zip","https://akirabox.com/a/file"]},{"title":"Visible","uris":["magnet:?xt=urn:btih:abc","https://example.test/first.zip","https://gofile.io/d/second","file:///wrong"]}]}"#).unwrap();
         assert_eq!(source.downloads.len(), 2);
         assert_eq!(source.downloads[1].title, "Visible");
         assert_eq!(source.diagnostics.unsupported, 5);
