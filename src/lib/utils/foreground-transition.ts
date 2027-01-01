@@ -19,8 +19,17 @@ export function collectForegroundTargets(root: HTMLElement): HTMLElement[] {
     }
   }
 
+  const view = root.getBoundingClientRect();
+  // A content-visibility box paints nothing outside itself, so one that is scrolled away needs no animation.
+  function isScrolledAway(node: HTMLElement): boolean {
+    if (getComputedStyle(node).contentVisibility !== "auto") return false;
+    const box = node.getBoundingClientRect();
+    return box.bottom < view.top || box.top > view.bottom || box.right < view.left || box.left > view.right;
+  }
+
   const targets: HTMLElement[] = [];
   function visit(node: HTMLElement): void {
+    if (isScrolledAway(node)) return;
     if (!splitTargets.has(node)) {
       targets.push(node);
       return;
@@ -33,8 +42,11 @@ export function collectForegroundTargets(root: HTMLElement): HTMLElement[] {
 
 export function animateForeground(root: HTMLElement, direction: "in" | "out", duration: number): ForegroundAnimation {
   if (duration <= 0) return { finished: Promise.resolve(), cancel() {} };
-  const animations = collectForegroundTargets(root).map(node => {
-    const parsed = Number.parseFloat(getComputedStyle(node).opacity);
+  const targets = collectForegroundTargets(root);
+  // Read before animating: each new animation invalidates styles, so reading between them recalculates once per node.
+  const opacities = targets.map(node => getComputedStyle(node).opacity);
+  const animations = targets.map((node, index) => {
+    const parsed = Number.parseFloat(opacities[index]);
     const opacity = Number.isFinite(parsed) ? parsed : 1;
     const keyframes = direction === "in" ? [{ opacity: 0 }, { opacity }] : [{ opacity }, { opacity: 0 }];
     const animation = node.animate(keyframes, { duration, easing: "linear", fill: "forwards" });

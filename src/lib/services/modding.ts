@@ -92,7 +92,6 @@ export interface PackageVersionDetails {
   downloadUrl: string;
   fileSize: number;
   dependencies: string[];
-  downloads: number;
   dateCreated: string;
   websiteUrl: string | null;
 }
