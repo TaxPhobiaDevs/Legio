@@ -707,13 +707,20 @@ fn setup_services(
         modding_paths.ecosystem_cache(),
         modding::ecosystem_store::SCHEMA_URL,
     ));
-    app.manage(modding::package_cache::PackageCache::new(
+    let catalog = modding::package_cache::PackageCache::new(
         modding_paths.package_db(),
         modding::mod_exclusions::ModExclusions::new(
             modding_paths.exclusions_cache(),
             modding::thunderstore_http::MOD_EXCLUSIONS_URL,
         ),
-    ));
+    );
+    let maintenance = catalog.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = maintenance.maintain() {
+            application_log::failure("mod_catalog_maintenance", error);
+        }
+    });
+    app.manage(catalog);
     app.manage(thunderstore);
     app.manage(diagnostics);
     app.manage(identification_control::IdentificationControl::default());

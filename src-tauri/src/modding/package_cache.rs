@@ -1,6 +1,6 @@
 //! Local SQLite copy of the Thunderstore package listings, one community per
-//! game. Kept apart from the main Legio database because it is large,
-//! disposable and rewritten wholesale on every sync.
+//! game. Kept apart from the main Legio database because it is large and
+//! disposable.
 
 use std::{
     collections::HashMap,
@@ -38,6 +38,12 @@ const MAX_QUERY_TERMS: usize = 8;
 const MAX_QUERY_CATEGORIES: usize = 64;
 // Packages parsed ahead of the database writer.
 const PIPELINE_DEPTH: usize = 2;
+const WAL_SIZE_LIMIT: u64 = 64 * 1024 * 1024;
+// Below this many matches a search looks them up first instead of walking a sort index.
+const FEW_MATCHES: i64 = 2000;
+// Covers every filter of a search, so matching does not read the package rows.
+const SEARCH_INDEX: &str = "CREATE INDEX IF NOT EXISTS packages_search
+    ON packages (community, is_deprecated, has_nsfw_content, search_text);";
 
 /// Packages of every synced community. Cheap to clone; all clones share one
 /// read connection.
@@ -173,7 +179,6 @@ pub(crate) struct PackageVersionDetails {
     pub(crate) file_size: u64,
     /// `Owner-Name-x.y.z` strings as published.
     pub(crate) dependencies: Vec<String>,
-    pub(crate) downloads: u64,
     pub(crate) date_created: String,
     /// The website the author set in the version manifest.
     pub(crate) website_url: Option<String>,
@@ -278,8 +283,8 @@ impl PackageCache {
     /// Brings the local copy of `community` up to date with the listing at
     /// `index_url`. Does nothing within an hour of the last check unless
     /// `force`. Chunks are only downloaded when the index changed, and the new
-    /// listing replaces the old one in a single transaction, so a failure
-    /// leaves the previous copy untouched.
+    /// listing is applied in a single transaction, so a failure leaves the
+    /// previous copy untouched.
     pub(crate) async fn sync(
         &self,
         http: &ThunderstoreHttp,
@@ -364,6 +369,28 @@ impl PackageCache {
             package_count,
             synced_at: now,
         })
+    }
+
+    /// Brings an existing catalog up to date ahead of the first lookup: builds a
+    /// missing index and truncates an oversized write-ahead log, which SQLite
+    /// would otherwise read in full when a session first opens it.
+    pub(crate) fn maintain(&self) -> Result<(), String> {
+        let _only_sync = self.inner.sync_lock.blocking_lock();
+        let inspect = |error| format!("Could not inspect the mod catalog: {error}");
+        if !self.inner.path.try_exists().map_err(inspect)? {
+            return Ok(());
+        }
+        let connection = open_connection(&self.inner.path)?;
+        let mut wal = self.inner.path.clone().into_os_string();
+        wal.push("-wal");
+        if std::fs::metadata(PathBuf::from(wal))
+            .map_err(inspect)?
+            .len()
+            > WAL_SIZE_LIMIT
+        {
+            truncate_wal(&connection)?;
+        }
+        Ok(())
     }
 
     /// Deletes the local copy of every community, so the next browse syncs
@@ -546,12 +573,24 @@ fn open_connection(path: &Path) -> Result<Connection, String> {
     let connection = Connection::open(path)
         .map_err(|error| format!("Could not open the mod catalog: {error}"))?;
     connection
-        .execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
-        )
+        .execute_batch(&format!(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
+             PRAGMA journal_size_limit = {WAL_SIZE_LIMIT};"
+        ))
         .map_err(database_error)?;
     prepare_schema(&connection)?;
+    // Added without a new layout version, so existing catalogs keep their rows.
+    connection
+        .execute_batch(SEARCH_INDEX)
+        .map_err(database_error)?;
     Ok(connection)
+}
+
+// SQLite reuses the log in place and never shrinks it on its own.
+fn truncate_wal(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .map_err(database_error)
 }
 
 // The catalog can always be downloaded again, so a new layout starts empty.
@@ -813,8 +852,9 @@ fn parse_package(raw: RawPackage) -> Option<ParsedPackage> {
     })
 }
 
-/// Replaces the community's rows with the packages received, committing only
-/// when `Message::Commit` arrives. Returns the stored package count.
+/// Brings the community's rows in line with the packages received, committing
+/// only when `Message::Commit` arrives. Rows that did not change are not
+/// rewritten. Returns the stored package count.
 fn write_catalog(
     path: &Path,
     community: &str,
@@ -824,23 +864,17 @@ fn write_catalog(
 ) -> Result<u64, String> {
     let mut connection = open_connection(path)?;
     let transaction = connection.transaction().map_err(database_error)?;
-    for table in ["package_versions", "package_categories", "packages"] {
-        transaction
-            .execute(
-                &format!("DELETE FROM {table} WHERE community = ?1"),
-                [community],
-            )
-            .map_err(database_error)?;
-    }
+    let mut listing = Listing::new();
     loop {
         match receiver.blocking_recv() {
             Some(Message::Packages(packages)) => {
-                insert_packages(&transaction, community, &packages)?;
+                upsert_packages(&transaction, community, &packages, &mut listing)?;
             }
             Some(Message::Commit) => break,
             None => return Err("The catalog update was interrupted".to_owned()),
         }
     }
+    prune_catalog(&transaction, community, &listing)?;
     // A package listed in two parts is stored once.
     let count: i64 = transaction
         .query_row(
@@ -857,35 +891,79 @@ fn write_catalog(
         )
         .map_err(database_error)?;
     transaction.commit().map_err(database_error)?;
+    // The sync is committed; a log that stays large is reclaimed later.
+    if let Err(error) = truncate_wal(&connection) {
+        crate::application_log::failure("mod_catalog_checkpoint", error);
+    }
     Ok(to_unsigned(count))
 }
 
-fn insert_packages(
+/// What one sync listed, by package, to drop the rows that disappeared.
+type Listing = HashMap<String, ListedPackage>;
+
+#[derive(Default)]
+struct ListedPackage {
+    versions: Vec<Version>,
+    categories: Vec<String>,
+}
+
+fn upsert_packages(
     transaction: &Transaction<'_>,
     community: &str,
     packages: &[ParsedPackage],
+    listing: &mut Listing,
 ) -> Result<(), String> {
-    let mut insert_package = transaction
+    let mut upsert_package = transaction
         .prepare_cached(
-            "INSERT OR REPLACE INTO packages (
+            "INSERT INTO packages (
                  community, full_name, owner, name, package_url, is_deprecated, is_pinned,
                  has_nsfw_content, rating_score, date_created, date_updated, total_downloads,
                  latest_version, description, icon, donation_link, search_text
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ON CONFLICT (community, full_name) DO UPDATE SET
+                 owner = excluded.owner, name = excluded.name,
+                 package_url = excluded.package_url, is_deprecated = excluded.is_deprecated,
+                 is_pinned = excluded.is_pinned, has_nsfw_content = excluded.has_nsfw_content,
+                 rating_score = excluded.rating_score, date_created = excluded.date_created,
+                 date_updated = excluded.date_updated,
+                 total_downloads = excluded.total_downloads,
+                 latest_version = excluded.latest_version, description = excluded.description,
+                 icon = excluded.icon, donation_link = excluded.donation_link,
+                 search_text = excluded.search_text
+             WHERE (owner, name, package_url, is_deprecated, is_pinned, has_nsfw_content,
+                    rating_score, date_created, date_updated, total_downloads, latest_version,
+                    description, icon, donation_link, search_text)
+                 IS NOT (excluded.owner, excluded.name, excluded.package_url,
+                    excluded.is_deprecated, excluded.is_pinned, excluded.has_nsfw_content,
+                    excluded.rating_score, excluded.date_created, excluded.date_updated,
+                    excluded.total_downloads, excluded.latest_version, excluded.description,
+                    excluded.icon, excluded.donation_link, excluded.search_text)",
         )
         .map_err(database_error)?;
     let mut insert_category = transaction
         .prepare_cached(
-            "INSERT OR REPLACE INTO package_categories (community, full_name, category)
+            "INSERT OR IGNORE INTO package_categories (community, full_name, category)
              VALUES (?1, ?2, ?3)",
         )
         .map_err(database_error)?;
-    let mut insert_version = transaction
+    // `downloads` changes on nearly every version between syncs and is never read,
+    // so it keeps the count of the first sync and does not rewrite the row.
+    let mut upsert_version = transaction
         .prepare_cached(
-            "INSERT OR REPLACE INTO package_versions (
+            "INSERT INTO package_versions (
                  community, package_full_name, version_number, major, minor, patch, description,
                  icon, download_url, file_size, dependencies, downloads, date_created, website_url
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT (community, package_full_name, version_number) DO UPDATE SET
+                 description = excluded.description, icon = excluded.icon,
+                 download_url = excluded.download_url, file_size = excluded.file_size,
+                 dependencies = excluded.dependencies, date_created = excluded.date_created,
+                 website_url = excluded.website_url
+             WHERE (description, icon, download_url, file_size, dependencies, date_created,
+                    website_url)
+                 IS NOT (excluded.description, excluded.icon, excluded.download_url,
+                    excluded.file_size, excluded.dependencies, excluded.date_created,
+                    excluded.website_url)",
         )
         .map_err(database_error)?;
     for package in packages {
@@ -909,7 +987,7 @@ fn insert_packages(
             latest.description
         )
         .to_lowercase();
-        insert_package
+        upsert_package
             .execute(params![
                 community,
                 full_name,
@@ -938,7 +1016,7 @@ fn insert_packages(
         for version in &package.versions {
             let dependencies = serde_json::to_string(&version.dependencies)
                 .map_err(|error| format!("Could not store package dependencies: {error}"))?;
-            insert_version
+            upsert_version
                 .execute(params![
                     community,
                     full_name,
@@ -957,8 +1035,100 @@ fn insert_packages(
                 ])
                 .map_err(database_error)?;
         }
+        let listed = listing.entry(full_name).or_default();
+        listed
+            .versions
+            .extend(package.versions.iter().map(|version| version.version));
+        listed.categories.extend_from_slice(&package.categories);
     }
     Ok(())
+}
+
+fn prune_catalog(
+    transaction: &Transaction<'_>,
+    community: &str,
+    listing: &Listing,
+) -> Result<(), String> {
+    let packages = unlisted_rows(
+        transaction,
+        "SELECT full_name, full_name FROM packages WHERE community = ?1",
+        community,
+        |full_name, _| listing.contains_key(full_name),
+    )?;
+    let versions = unlisted_rows(
+        transaction,
+        "SELECT package_full_name, version_number FROM package_versions WHERE community = ?1",
+        community,
+        |full_name, number| {
+            listing.get(full_name).is_some_and(|listed| {
+                number
+                    .parse()
+                    .is_ok_and(|version| listed.versions.contains(&version))
+            })
+        },
+    )?;
+    let categories = unlisted_rows(
+        transaction,
+        "SELECT full_name, category FROM package_categories WHERE community = ?1",
+        community,
+        |full_name, category| {
+            listing
+                .get(full_name)
+                .is_some_and(|listed| listed.categories.iter().any(|kept| kept == category))
+        },
+    )?;
+    for (full_name, _) in &packages {
+        transaction
+            .execute(
+                "DELETE FROM packages WHERE community = ?1 AND full_name = ?2",
+                params![community, full_name],
+            )
+            .map_err(database_error)?;
+    }
+    for (full_name, number) in &versions {
+        transaction
+            .execute(
+                "DELETE FROM package_versions
+                 WHERE community = ?1 AND package_full_name = ?2 AND version_number = ?3",
+                params![community, full_name, number],
+            )
+            .map_err(database_error)?;
+    }
+    for (full_name, category) in &categories {
+        transaction
+            .execute(
+                "DELETE FROM package_categories
+                 WHERE community = ?1 AND category = ?3 AND full_name = ?2",
+                params![community, full_name, category],
+            )
+            .map_err(database_error)?;
+    }
+    Ok(())
+}
+
+/// The two text columns of the rows that `is_listed` rejects.
+fn unlisted_rows(
+    transaction: &Transaction<'_>,
+    select: &str,
+    community: &str,
+    is_listed: impl Fn(&str, &str) -> bool,
+) -> Result<Vec<(String, String)>, String> {
+    let mut statement = transaction.prepare(select).map_err(database_error)?;
+    let mut rows = statement.query([community]).map_err(database_error)?;
+    let mut unlisted = Vec::new();
+    while let Some(row) = rows.next().map_err(database_error)? {
+        // Borrowed, so the rows that stay cost no allocation.
+        let text = |column| {
+            row.get_ref(column)
+                .and_then(|value| value.as_str().map_err(rusqlite::Error::from))
+                .map_err(database_error)
+        };
+        let (first, second) = (text(0)?, text(1)?);
+        if !is_listed(first, second) {
+            unlisted.push((first.to_owned(), second.to_owned()));
+        }
+    }
+    Ok(unlisted)
 }
 
 const SUMMARY_COLUMNS: &str = "p.full_name, p.owner, p.name, p.package_url, p.is_deprecated,
@@ -1127,6 +1297,21 @@ fn search(
         )
         .map_err(database_error)?;
 
+    // A sort index reads one row per candidate until the page is full, which is
+    // slow when few match.
+    let (conditions, mut page_values, unindexed) = if total < FEW_MATCHES {
+        let mut bound = vec![Value::Text(community.to_owned())];
+        bound.extend(values);
+        let matches = format!(
+            "p.community = ? AND p.full_name IN (SELECT p.full_name
+             FROM packages p INDEXED BY packages_search WHERE {conditions})"
+        );
+        // The unary plus keeps the planner off the sort index.
+        (matches, bound, "+")
+    } else {
+        (conditions, values, "")
+    };
+
     // Both keys share one direction so the sort indexes can serve the scan.
     let order = match query.sort {
         PackageSort::LastUpdated => "p.date_updated DESC, p.full_name DESC",
@@ -1136,13 +1321,12 @@ fn search(
         PackageSort::Alphabetical => "p.name COLLATE NOCASE ASC, p.full_name ASC",
     };
     let limit = query.limit.clamp(1, MAX_PAGE_SIZE);
-    let mut page_values = values;
     page_values.push(Value::Integer(i64::from(limit)));
     page_values.push(Value::Integer(i64::from(query.offset)));
     let mut statement = connection
         .prepare(&format!(
             "SELECT {SUMMARY_COLUMNS} FROM packages p WHERE {conditions}
-             ORDER BY {order} LIMIT ? OFFSET ?"
+             ORDER BY {unindexed}{order} LIMIT ? OFFSET ?"
         ))
         .map_err(database_error)?;
     let mut items: Vec<PackageSummary> = statement
@@ -1185,7 +1369,7 @@ fn package_details(
     let mut statement = connection
         .prepare(
             "SELECT version_number, description, icon, download_url, file_size, dependencies,
-                    downloads, date_created, website_url
+                    date_created, website_url
              FROM package_versions WHERE community = ?1 AND package_full_name = ?2
              ORDER BY major DESC, minor DESC, patch DESC",
         )
@@ -1203,9 +1387,8 @@ fn package_details(
                     download_url: row.get(3)?,
                     file_size: to_unsigned(row.get(4)?),
                     dependencies: Vec::new(),
-                    downloads: to_unsigned(row.get(6)?),
-                    date_created: row.get(7)?,
-                    website_url: non_empty(row.get(8)?),
+                    date_created: row.get(6)?,
+                    website_url: non_empty(row.get(7)?),
                 },
                 dependencies,
             ))
@@ -1562,6 +1745,75 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(big.versions.len(), 1);
+    }
+
+    #[test]
+    fn a_resync_updates_rows_and_drops_missing_ones() {
+        let fixture = Fixture::new();
+        let listing = |categories: &[&str], versions: Vec<Json>| {
+            json!([package(
+                "Alice",
+                "Big_Mod",
+                "2025-06-01T00:00:00+00:00",
+                11,
+                categories,
+                (false, false),
+                versions
+            )])
+        };
+        fixture
+            .server
+            .set("/index", Reply::ok(gzip(&json!([fixture.chunks[0]]))));
+        let first = listing(
+            &["Mods", "Tools"],
+            vec![
+                version("Big_Mod", "1.0.0", 1, &[]),
+                version("Big_Mod", "2.0.0", 1, &[]),
+            ],
+        );
+        fixture.server.set("/chunk1", Reply::ok(gzip(&first)));
+        fixture.sync(true).unwrap();
+
+        let mut changed = version("Big_Mod", "2.0.0", 5, &["Bob-Small_Mod-1.0.0"]);
+        changed["description"] = json!("rewritten");
+        let second = listing(&["Mods"], vec![changed]);
+        fixture.server.set("/chunk1", Reply::ok(gzip(&second)));
+        // The index bytes must differ, or the chunks are not read again.
+        let index = json!([format!("{}?v=2", fixture.chunks[0])]);
+        fixture.server.set("/index", Reply::ok(gzip(&index)));
+        fixture.server.set("/chunk1?v=2", Reply::ok(gzip(&second)));
+        fixture.sync(true).unwrap();
+
+        let big = fixture
+            .cache
+            .package(COMMUNITY, &"Alice-Big_Mod".parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(big.versions.len(), 1);
+        assert_eq!(big.versions[0].description, "rewritten");
+        assert_eq!(big.versions[0].dependencies, ["Bob-Small_Mod-1.0.0"]);
+        assert_eq!(big.summary.total_downloads, 5);
+        assert_eq!(big.summary.categories, ["Mods"]);
+    }
+
+    #[test]
+    fn maintenance_truncates_an_oversized_log() {
+        let fixture = Fixture::synced();
+        // Stays open so the log survives, as it does when Legio exits.
+        let writer = open_connection(&fixture.cache.inner.path).unwrap();
+        writer
+            .execute_batch(&format!(
+                "PRAGMA wal_autocheckpoint = 0; CREATE TABLE filler (data BLOB);
+                 INSERT INTO filler VALUES (zeroblob({}));",
+                WAL_SIZE_LIMIT + 1
+            ))
+            .unwrap();
+        let mut wal = fixture.cache.inner.path.clone().into_os_string();
+        wal.push("-wal");
+        let size = || std::fs::metadata(PathBuf::from(&wal)).unwrap().len();
+        assert!(size() > WAL_SIZE_LIMIT);
+        fixture.cache.maintain().unwrap();
+        assert_eq!(size(), 0);
     }
 
     #[test]

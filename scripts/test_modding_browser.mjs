@@ -151,7 +151,7 @@ test("installed mods open in their own tab set, including local mods", async () 
   ];
   const calls = [];
   const version = (fullName, versionNumber) => ({
-    fullName, versionNumber, description: `Version ${versionNumber}`, dependencies: [], fileSize: 2048, websiteUrl: null, dateCreated: "2024-01-01", downloads: 5,
+    fullName, versionNumber, description: `Version ${versionNumber}`, dependencies: [], fileSize: 2048, websiteUrl: null, dateCreated: "2024-01-01",
   });
   globalThis.browserInvoke = async (command, args) => {
     calls.push([command, args]);
