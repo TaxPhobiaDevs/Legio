@@ -185,6 +185,9 @@ fn run_application(
 
     tauri::Builder::default()
         .manage(log)
+        // A second instance can forward links while `setup` is still running.
+        .manage(source_links::SourceLinks::default())
+        .manage(mod_links::ModLinks::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let handle = app.clone();
             if let Err(error) = app.run_on_main_thread(move || {
@@ -567,7 +570,7 @@ fn run_application(
 }
 
 fn setup_links(app: &tauri::App) {
-    let source_links = source_links::SourceLinks::default();
+    let source_links = app.state::<source_links::SourceLinks>();
     if let Err(error) = source_links.enqueue(std::env::args_os().skip(1)) {
         application_log::failure("enqueue_source_link", error);
     }
@@ -580,12 +583,10 @@ fn setup_links(app: &tauri::App) {
             application_log::failure("record_source_link_registration", error);
         }
     }
-    app.manage(source_links);
-    let mod_links = mod_links::ModLinks::default();
+    let mod_links = app.state::<mod_links::ModLinks>();
     if let Err(error) = mod_links.enqueue(std::env::args_os().skip(1)) {
         application_log::failure("enqueue_mod_link", error);
     }
-    app.manage(mod_links);
 }
 
 fn configure_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -839,10 +840,12 @@ fn launch_shortcut(app: &tauri::AppHandle, game_id: String, startup: bool) {
 }
 
 fn stop_game(app: &tauri::AppHandle, game_id: String) {
-    let manager = app
-        .state::<game_lifecycle::GameLaunchManager>()
-        .inner()
-        .clone();
+    // Missing while `setup` is still running, before any game can have started.
+    let Some(manager) = app.try_state::<game_lifecycle::GameLaunchManager>() else {
+        application_log::failure("stop_game_command", "Legio is still starting");
+        return;
+    };
+    let manager = manager.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = manager.stop(&game_id) {
             application_log::failure("stop_game_command", error);
