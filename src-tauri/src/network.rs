@@ -116,6 +116,8 @@ impl NetworkState {
                 }
             }))
             .https_only(true)
+            // Sources are JSON documents, unlike the downloads this builder is made for.
+            .gzip(true)
             .user_agent(format!("Legio/{version}"))
             .build()
             .map_err(|error| format!("Could not initialize source client: {error}"))?;

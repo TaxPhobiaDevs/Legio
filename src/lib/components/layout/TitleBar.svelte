@@ -206,7 +206,7 @@
         <IconButton
           label={t("Aggiorna store", $language)}
           title={t("Aggiorna store", $language)}
-          onClick={() => { void refreshSource(); void runCatalogSearch($storeQuery); }}
+          onClick={() => { void refreshSource(); void runCatalogSearch($storeQuery, undefined, false, true); }}
         >
           <RefreshIcon spinning={$sourceBusy || $catalog.status === "loading"} />
         </IconButton>

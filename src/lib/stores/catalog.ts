@@ -121,6 +121,11 @@ async function readPage(request: number, offset: number, nextRemoteOffset: numbe
 
 let lastFailure: string | null = null;
 
+// Hydra is asked about a title alone, and its answer stays in the local catalog,
+// so filters, sorting and returning to the store need no new request for a while.
+const refreshMaxAge = 10 * 60 * 1000;
+const refreshed = new Map<string, { nextRemoteOffset: number | null; at: number }>();
+
 function reportError(error: unknown, status: LoadStatus, action: () => Promise<void>): void {
   retry = action;
   const detail = toMessage(error);
@@ -138,7 +143,7 @@ function reportError(error: unknown, status: LoadStatus, action: () => Promise<v
   }
 }
 
-export async function runCatalogSearch(query: string, options: CatalogOptions = get(catalog).options, retainPage = false): Promise<void> {
+export async function runCatalogSearch(query: string, options: CatalogOptions = get(catalog).options, retainPage = false, force = false): Promise<void> {
   const request = ++requestId;
   retry = null;
   pages.clear();
@@ -147,13 +152,20 @@ export async function runCatalogSearch(query: string, options: CatalogOptions = 
   const previous = retainPage ? get(catalog) : initial;
   catalog.set({ ...previous, query: trimmed, options, status: previous.results.length ? "ready" : "loading", refreshing: true, error: null });
 
+  const recent = refreshed.get(trimmed.toLowerCase());
+  const skipRemote = !force && recent !== undefined && Date.now() - recent.at < refreshMaxAge;
   let loadedLocal = false;
   try {
+    if (skipRemote) {
+      await readPage(request, 0, recent.nextRemoteOffset, false);
+      return;
+    }
     await readPage(request, 0, previous.nextRemoteOffset, true);
     if (request !== requestId) return;
     loadedLocal = true;
 
     const fresh = await refreshCatalogPage(trimmed, 0, pageSize, options);
+    refreshed.set(trimmed.toLowerCase(), { nextRemoteOffset: fresh.nextRemoteOffset, at: Date.now() });
     if (request !== requestId) return;
     await readPage(request, 0, fresh.nextRemoteOffset, false, fresh);
   } catch (error) {
