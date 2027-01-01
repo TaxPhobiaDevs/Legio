@@ -483,9 +483,11 @@ pub(crate) fn is_web_page(response: &Response) -> bool {
 }
 
 /// Archive links come from untrusted sources: redirects are followed by hand and only
-/// public addresses are reachable.
+/// public addresses are reachable. Responses are never decompressed, so sizes and
+/// resumed ranges match the bytes on the server.
 pub(crate) fn client_builder() -> ClientBuilder {
     Client::builder()
+        .no_gzip()
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(crate::public_address::PublicResolver)
 }
@@ -725,6 +727,26 @@ mod tests {
     }
 
     const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nPK";
+
+    #[tokio::test]
+    async fn downloads_never_ask_for_compression() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") {
+                socket.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            socket.write_all(OK.as_bytes()).unwrap();
+            String::from_utf8(request).unwrap().to_lowercase()
+        });
+        client().unwrap().get(url).send().await.unwrap();
+        assert!(!server.join().unwrap().contains("accept-encoding"));
+    }
 
     #[tokio::test]
     async fn plain_http_without_a_hash_is_refused_before_any_request() {

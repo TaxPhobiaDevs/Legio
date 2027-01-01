@@ -124,3 +124,17 @@ test("retry preserves the remote cursor and filters", async () => {
   assert.deepEqual(calls.slice(-2), [page, page]);
   assert.equal(get(store.catalog).error, null);
 });
+
+test("a recently refreshed title is answered locally until a forced refresh", async () => {
+  const calls = [];
+  const { load } = fixture("catalogRecentRefresh", async (command, args) => {
+    calls.push(command);
+    return result(1, args, 1);
+  });
+  const store = await import(await load("src/lib/stores/catalog.ts"));
+  await store.runCatalogSearch("portal", defaults);
+  await store.runCatalogSearch("Portal", filtered);
+  assert.equal(calls.filter(command => command === "refresh_catalog").length, 1);
+  await store.runCatalogSearch("portal", filtered, false, true);
+  assert.equal(calls.filter(command => command === "refresh_catalog").length, 2);
+});
