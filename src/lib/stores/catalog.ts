@@ -124,7 +124,8 @@ let lastFailure: string | null = null;
 // Hydra is asked about a title alone, and its answer stays in the local catalog,
 // so filters, sorting and returning to the store need no new request for a while.
 const refreshMaxAge = 10 * 60 * 1000;
-const refreshed = new Map<string, { nextRemoteOffset: number | null; at: number }>();
+// Answers can arrive out of order, so an entry only accepts requests newer than its own.
+const refreshed = new Map<string, { nextRemoteOffset: number | null; at: number; request: number }>();
 
 function reportError(error: unknown, status: LoadStatus, action: () => Promise<void>): void {
   retry = action;
@@ -165,10 +166,12 @@ export async function runCatalogSearch(query: string, options: CatalogOptions = 
     loadedLocal = true;
 
     const fresh = await refreshCatalogPage(trimmed, 0, pageSize, options);
-    refreshed.delete(trimmed.toLowerCase());
-    refreshed.set(trimmed.toLowerCase(), { nextRemoteOffset: fresh.nextRemoteOffset, at: Date.now() });
-    const oldest = refreshed.keys().next().value;
-    if (refreshed.size > 100 && oldest !== undefined) refreshed.delete(oldest);
+    if (request > (refreshed.get(trimmed.toLowerCase())?.request ?? 0)) {
+      refreshed.delete(trimmed.toLowerCase());
+      refreshed.set(trimmed.toLowerCase(), { nextRemoteOffset: fresh.nextRemoteOffset, at: Date.now(), request });
+      const oldest = refreshed.keys().next().value;
+      if (refreshed.size > 100 && oldest !== undefined) refreshed.delete(oldest);
+    }
     if (request !== requestId) return;
     await readPage(request, 0, fresh.nextRemoteOffset, false, fresh);
   } catch (error) {
@@ -197,7 +200,10 @@ export async function loadCatalogPage(page: number): Promise<void> {
   try {
     const fresh = skip === null ? null : await refreshCatalogPage(current.query, skip, pageSize, current.options, offset);
     const recent = refreshed.get(current.query.toLowerCase());
-    if (recent !== undefined && fresh !== null) recent.nextRemoteOffset = fresh.nextRemoteOffset;
+    if (recent !== undefined && fresh !== null && request > recent.request) {
+      recent.nextRemoteOffset = fresh.nextRemoteOffset;
+      recent.request = request;
+    }
     if (request !== requestId) return;
     await readPage(request, offset, fresh === null ? current.nextRemoteOffset : fresh.nextRemoteOffset, false, fresh);
   } catch (error) {
