@@ -171,3 +171,30 @@ test("a recent title keeps the cursor of its latest page", async () => {
   await store.loadCatalogPage(2);
   assert.deepEqual(skips, [0, 50, 100]);
 });
+
+test("an older answer does not replace a newer cursor", async () => {
+  const remote = [];
+  const { load } = fixture("catalogCursorOrder", async (command, args) => {
+    if (command !== "refresh_catalog") return result(1, args, 20);
+    return new Promise(resolve => remote.push({ args, answer: cursor => resolve(result(1, args, 20, cursor)) }));
+  });
+  const store = await import(await load("src/lib/stores/catalog.ts"));
+  const first = store.runCatalogSearch("portal", defaults);
+  await new Promise(setImmediate);
+  remote[0].answer(50);
+  await first;
+  const page = store.loadCatalogPage(2);
+  const older = store.runCatalogSearch("portal", defaults, false, true);
+  await new Promise(setImmediate);
+  const newer = store.runCatalogSearch("portal", defaults, false, true);
+  await new Promise(setImmediate);
+  remote[3].answer(70);
+  await newer;
+  remote[2].answer(60);
+  await older;
+  remote[1].answer(100);
+  await page;
+  await store.runCatalogSearch("portal", defaults);
+  void store.loadCatalogPage(2);
+  assert.equal(remote.at(-1).args.skip, 70);
+});
