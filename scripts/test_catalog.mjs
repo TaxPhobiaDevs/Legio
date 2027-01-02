@@ -138,3 +138,36 @@ test("a recently refreshed title is answered locally until a forced refresh", as
   await store.runCatalogSearch("portal", filtered, false, true);
   assert.equal(calls.filter(command => command === "refresh_catalog").length, 2);
 });
+
+test("retrying a failed forced refresh asks Hydra again", async () => {
+  const calls = [];
+  let offline = false;
+  const { load } = fixture("catalogForcedRetry", async (command, args) => {
+    if (command === "report_application_event") return;
+    calls.push(command);
+    if (command === "refresh_catalog" && offline) throw new Error("Offline");
+    return result(1, args, 1);
+  });
+  const store = await import(await load("src/lib/stores/catalog.ts"));
+  await store.runCatalogSearch("portal", defaults);
+  offline = true;
+  await store.runCatalogSearch("portal", defaults, false, true);
+  offline = false;
+  store.retryCatalogSearch();
+  await new Promise(setImmediate);
+  assert.equal(calls.filter(command => command === "refresh_catalog").length, 3);
+});
+
+test("a recent title keeps the cursor of its latest page", async () => {
+  const skips = [];
+  const { load } = fixture("catalogRecentCursor", async (command, args) => {
+    if (command === "refresh_catalog") skips.push(args.skip ?? 0);
+    return result(1, args, 20, skips.length * 50);
+  });
+  const store = await import(await load("src/lib/stores/catalog.ts"));
+  await store.runCatalogSearch("portal", defaults);
+  await store.loadCatalogPage(2);
+  await store.runCatalogSearch("portal", defaults);
+  await store.loadCatalogPage(2);
+  assert.deepEqual(skips, [0, 50, 100]);
+});

@@ -165,13 +165,16 @@ export async function runCatalogSearch(query: string, options: CatalogOptions = 
     loadedLocal = true;
 
     const fresh = await refreshCatalogPage(trimmed, 0, pageSize, options);
+    refreshed.delete(trimmed.toLowerCase());
     refreshed.set(trimmed.toLowerCase(), { nextRemoteOffset: fresh.nextRemoteOffset, at: Date.now() });
+    const oldest = refreshed.keys().next().value;
+    if (refreshed.size > 100 && oldest !== undefined) refreshed.delete(oldest);
     if (request !== requestId) return;
     await readPage(request, 0, fresh.nextRemoteOffset, false, fresh);
   } catch (error) {
     if (request !== requestId) return;
     const status = get(catalog).results.length > 0 ? "ready" : loadedLocal ? "empty" : "error";
-    reportError(error, status, () => runCatalogSearch(trimmed, options, true));
+    reportError(error, status, () => runCatalogSearch(trimmed, options, true, force));
   }
 }
 
@@ -193,6 +196,8 @@ export async function loadCatalogPage(page: number): Promise<void> {
   catalog.update((state) => ({ ...state, refreshing: true, error: null }));
   try {
     const fresh = skip === null ? null : await refreshCatalogPage(current.query, skip, pageSize, current.options, offset);
+    const recent = refreshed.get(current.query.toLowerCase());
+    if (recent !== undefined && fresh !== null) recent.nextRemoteOffset = fresh.nextRemoteOffset;
     if (request !== requestId) return;
     await readPage(request, offset, fresh === null ? current.nextRemoteOffset : fresh.nextRemoteOffset, false, fresh);
   } catch (error) {
